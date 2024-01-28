@@ -1,397 +1,1303 @@
 import struct
 import tkinter as tk
-import tkinter.ttk as ttk
 import tkinter.filedialog as fd
 import tkinter.messagebox as mb
+import tkinter.scrolledtext as st
+import tkinter.ttk as ttk
+import toml
+import webbrowser
+from io import BytesIO
 from pathlib import Path
+from semver import Version
+from typing import Callable, Self
+from zipfile import ZipFile
 
 from .patcher import Patcher
+from .enums import *
 
 
 class GUI:
-    def __init__(self, title: str):
-        self.title: str = title
+    def __init__(self, title: str, version: str):
+        self._title: str = title
+        self._version: Version = Version.parse(version)
+
+        self._entry_width: int = 40
+        self._grid_padx: int = 5
+        self._grid_pady: int = 5
+        self._info_label_width: int = 8
+        self._info_value_width: int = 45
+
         self._window: tk.Tk | None = None
+        self._head: tk.Widget | None = None
+        self._navi: tk.Widget | None = None
+        self._page: tk.Widget | None = None
 
-    def show(self):
-        root = tk.Tk()
-        self._window = root
-        root.title(self.title)
-        root.resizable(False, False)
-        style = ttk.Style(root)
-        style.configure(
-            "File.TEntry",
-            padding=(5, 5),
-        )
-        style.configure(
-            "File.TButton",
-            padding=(5, 5),
-        )
-        style.configure(
-            "Patch.TButton",
-            padding=(10, 10),
-        )
-        style.configure(
-            "Window.TFrame",
-        )
+        self._prev_button: tk.Button | None = None
+        self._next_button: tk.Button | None = None
 
-        entry_width = 40
-        grid_padx = 5
-        grid_pady = 5
+        self._var_patch_path: tk.StringVar | None = None
+        self._var_patch_name: tk.StringVar | None = None
+        self._var_patch_game: tk.StringVar | None = None
+        self._var_patch_author: tk.StringVar | None = None
+        self._var_patch_version: tk.StringVar | None = None
+        self._var_patch_url: tk.StringVar | None = None
+        self._var_patch_url_display: tk.StringVar | None = None
+        self._var_patch_license: tk.StringVar | None = None
+        self._var_patch_license_accepted: tk.IntVar | None = None
+        self._var_in_jar_path: tk.StringVar | None = None
+        self._var_in_sp_path: tk.StringVar | None = None
+        self._var_save_migrate_option: tk.IntVar | None = None
+        self._var_in_save_path: tk.StringVar | None = None
+        self._var_out_dir_path: tk.StringVar | None = None
 
-        jar_in_text = tk.StringVar()
-        sp_in_text = tk.StringVar()
-        save_text = tk.StringVar()
-        save_info_text = tk.StringVar()
-        dir_out_text = tk.StringVar()
-        save_radio_var = tk.IntVar(value=0)
+        self._prev_page: Callable[[Self, tk.Widget], tk.Widget] | None = None
+        self._next_page: Callable[[Self, tk.Widget], tk.Widget] | None = None
 
-        main = ttk.Frame(
-            master=root,
-            padding=(20, 20),
-            style="Window.TFrame",
-        )
+        self._patch_zip: ZipFile | None = None
+        self._patch_manifest: dict | None = None
+        self._patch_game: Game | None = None
+        self._in_jar: ZipFile | None = None
+        self._in_sp: bytes | None = None
+        self._in_save: bytes | None = None
 
-        paths_grid = ttk.Frame(
-            master=main,
-        )
+    @staticmethod
+    def _make_entry_readonly(entry: tk.Entry):
+        def focus_next(event: tk.Event):
+            event.widget.tk_focusNext().focus()
+            return "break"
 
-        label_input = ttk.Label(
-            master=paths_grid,
-            text="1. Select the ORIGINAL Japanese game files provided by SciLab Secrets.",
-        )
-        label_input.grid(row=0, column=0, columnspan=3, padx=grid_padx, pady=grid_pady)
+        def focus_prev(event: tk.Event):
+            event.widget.tk_focusPrev().focus()
+            return "break"
 
-        # Input JAR
-        label_jar_in = ttk.Label(
-            master=paths_grid,
-            text="Original .JAR file",
-        )
-        label_jar_in.grid(row=1, column=0, padx=grid_padx, pady=grid_pady, sticky=tk.W)
-        entry_jar_in = ttk.Entry(
-            master=paths_grid,
-            textvariable=jar_in_text,
-            width=entry_width,
-            style="File.TEntry",
-        )
-        entry_jar_in.grid(row=1, column=1, padx=grid_padx, pady=grid_pady)
-        button_jar_in = ttk.Button(
-            master=paths_grid,
-            text="Browse",
-            style="File.TButton",
-        )
-        button_jar_in.grid(row=1, column=2, padx=grid_padx, pady=grid_pady)
+        # entry_browse.bind("<1>", lambda e: "break")
+        entry.bind("<Control-c>", lambda e: None)
+        entry.bind("<Shift-Tab>", focus_prev)
+        entry.bind("<Tab>", focus_next)
+        entry.bind("<Key>", lambda e: "break")
 
-        # Input SP
-        label_sp_in = ttk.Label(
-            master=paths_grid,
-            text="Original .SP file",
+    def _header(self, master: tk.Widget) -> tk.Widget:
+        head = ttk.Frame(
+            master=master,
+            style="Head.TFrame",
         )
-        label_sp_in.grid(row=2, column=0, padx=grid_padx, pady=grid_pady, sticky=tk.W)
-        entry_sp_in = ttk.Entry(
-            master=paths_grid,
-            textvariable=sp_in_text,
-            width=entry_width,
-            style="File.TEntry",
-        )
-        entry_sp_in.grid(row=2, column=1, padx=grid_padx, pady=grid_pady)
-        button_sp_in = ttk.Button(
-            master=paths_grid,
-            text="Browse",
-            style="File.TButton",
-        )
-        button_sp_in.grid(row=2, column=2, padx=grid_padx, pady=grid_pady)
+        head.columnconfigure(0, weight=0)
+        head.columnconfigure(1, weight=1)
+        head.columnconfigure(2, weight=0)
 
-        label_sp_prev = ttk.Label(
-            master=paths_grid,
-            text="2. Choose whether to start a new game or migrate existing save data.",
+        title_label = ttk.Label(
+            master=head,
+            text="The Rockman EXE Zone",
+            cursor="hand2",
         )
-        label_sp_prev.grid(
-            row=3, column=0, columnspan=3, padx=grid_padx, pady=grid_pady
+        title_label.bind(
+            "<1>", lambda _: self._open_url("https://www.therockmanexezone.com")
+        )
+        title_label.grid(
+            column=0,
+            row=0,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
         )
 
-        save_frame = ttk.Labelframe(
-            master=paths_grid,
-            text="Save data options",
+        version_label = ttk.Label(
+            master=head,
+            text=f"Patcher v{self._version}",
         )
-        save_frame.grid(
-            row=4, column=0, columnspan=3, padx=grid_padx, pady=grid_pady, sticky="nsew"
-        )
-
-        save_grid = ttk.Frame(master=save_frame)
-
-        save_opts_grid = ttk.Frame(master=save_grid)
-
-        # Save migration options
-        save_radio_new = ttk.Radiobutton(
-            master=save_opts_grid,
-            text="Start a new game",
-            variable=save_radio_var,
-            value=0,
-        )
-        save_radio_new.grid(
-            row=0, column=0, padx=grid_padx + 10, pady=grid_pady, sticky=tk.W
-        )
-        save_radio_prev = ttk.Radiobutton(
-            master=save_opts_grid,
-            text="Migrate save data",
-            variable=save_radio_var,
-            value=1,
-        )
-        save_radio_prev.grid(
-            row=0, column=1, padx=grid_padx + 10, pady=grid_pady, sticky=tk.W
+        version_label.grid(
+            column=2,
+            row=0,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
         )
 
-        save_opts_grid.pack()
+        return head
 
-        save_file_grid = ttk.Frame(master=save_grid)
+    def _navigation(self, master: tk.Widget) -> tk.Widget:
+        navi = ttk.Frame(
+            master=master,
+            style="Navi.TFrame",
+            borderwidth=10,
+        )
+        navi.columnconfigure(0, weight=1)
+        navi.columnconfigure(1, weight=0)
+        navi.columnconfigure(2, weight=1)
+        navi.columnconfigure(3, weight=0)
+        navi.columnconfigure(4, weight=1)
 
-        label_save = ttk.Label(
-            master=save_file_grid,
-            text="Existing .SP file",
+        self._prev_button = ttk.Button(
+            master=navi,
+            text="< Back",
+            style="Navi.TButton",
+            command=lambda: self._open_page(self._prev_page),
         )
-        label_save.grid(row=0, column=0, padx=grid_padx, pady=grid_pady, sticky=tk.W)
-        entry_save = ttk.Entry(
-            master=save_file_grid,
-            textvariable=save_text,
-            width=entry_width,
-            style="File.TEntry",
-        )
-        entry_save.grid(row=0, column=1, padx=grid_padx, pady=grid_pady)
-        button_save = ttk.Button(
-            master=save_file_grid,
-            text="Browse",
-            style="File.TButton",
-        )
-        button_save.grid(row=0, column=2, padx=grid_padx, pady=grid_pady)
-
-        save_info_label = ttk.Label(master=save_file_grid, text="Save file info")
-        save_info_label.grid(
-            row=1, column=0, padx=grid_padx, pady=grid_pady, sticky=tk.W
-        )
-
-        save_info = ttk.Label(master=save_file_grid, textvariable=save_info_text)
-        save_info.grid(
-            row=1, column=1, columnspan=2, padx=grid_padx, pady=grid_pady, sticky=tk.W
+        self._prev_button.grid(
+            row=0,
+            column=1,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+            sticky="w",
         )
 
-        save_file_grid.pack()
-
-        self._change_save_opt(save_radio_var, save_file_grid)
-
-        save_grid.pack()
-
-        label_out = ttk.Label(
-            master=paths_grid,
-            text="3. Select where to place output game files.",
+        self._next_button = ttk.Button(
+            master=navi,
+            text="Next >",
+            style="Navi.TButton",
+            command=lambda: self._open_page(self._next_page),
         )
-        label_out.grid(
-            row=5, column=0, columnspan=3, padx=grid_padx, pady=grid_pady
-        )
-
-        # Output folder
-        label_dir_out = ttk.Label(
-            master=paths_grid,
-            text="Output folder",
-        )
-        label_dir_out.grid(
-            row=6, column=0, padx=grid_padx, pady=grid_pady, sticky=tk.W
-        )
-        entry_dir_out = ttk.Entry(
-            master=paths_grid,
-            textvariable=dir_out_text,
-            width=entry_width,
-            style="File.TEntry",
-        )
-        entry_dir_out.grid(row=6, column=1, padx=grid_padx, pady=grid_pady)
-        button_dir_out = ttk.Button(
-            master=paths_grid,
-            text="Browse",
-            style="File.TButton",
-        )
-        button_dir_out.grid(row=6, column=2, padx=grid_padx, pady=grid_pady)
-
-
-        label_patch = ttk.Label(
-            master=paths_grid,
-            text="4. Start patching!",
-        )
-        label_patch.grid(
-            row=7, column=0, columnspan=3, padx=grid_padx, pady=grid_pady
-        )
-        button_patch = ttk.Button(
-            master=paths_grid,
-            text="Patch",
-            style="Patch.TButton",
-        )
-        button_patch.grid(
-            row=8, column=0, columnspan=3, padx=grid_padx, pady=grid_pady
+        self._next_button.grid(
+            row=0,
+            column=3,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+            sticky="e",
         )
 
-        button_jar_in.configure(
-            command=lambda: self._browse_jar_in(
-                jar_entry=entry_jar_in,
-                jar_string_var=jar_in_text,
-                sp_entry=entry_sp_in,
-                sp_string_var=sp_in_text,
-            )
-        )
-        button_sp_in.configure(
-            command=lambda: self._browse_sp_in(
-                jar_entry=entry_jar_in,
-                jar_string_var=jar_in_text,
-                sp_entry=entry_sp_in,
-                sp_string_var=sp_in_text,
-            )
-        )
-        save_radio_new.configure(
-            command=lambda: self._change_save_opt(save_radio_var, save_file_grid)
-        )
-        save_radio_prev.configure(
-            command=lambda: self._change_save_opt(save_radio_var, save_file_grid)
-        )
-        button_save.configure(
-            command=lambda: self._browse_save(
-                save_entry=entry_save,
-                save_string_var=save_text,
-                save_info_string_var=save_info_text,
-            )
-        )
-        button_dir_out.configure(
-            command=lambda: self._browse_dir(
-                dir_entry=entry_dir_out,
-                dir_string_var=dir_out_text,
-            )
-        )
+        return navi
 
-        button_patch.config(
-            command=lambda: self._patch(
-                path_in=jar_in_text.get(),
-                path_out=dir_out_text.get(),
-            )
-        )
+    def _patch_has_license(self):
+        if self._patch_zip:
+            return "license.txt" in self._patch_zip.namelist()
 
-        paths_grid.pack()
-        main.pack()
-
-        root.mainloop()
-
-    def _change_save_opt(
-        self,
-        save_var: tk.IntVar,
-        save_file_grid: tk.Frame,
-    ):
-        for child in save_file_grid.children.values():
-            child.configure(state="enabled" if save_var.get() else "disabled")
-
-    def _browse_jar_in(
-        self,
-        jar_entry: tk.Entry,
-        jar_string_var: tk.StringVar,
-        sp_entry: tk.Entry,
-        sp_string_var: tk.StringVar,
-    ):
-        file = fd.askopenfile(filetypes=[("Java archive (*.jar)", "*.jar")])
-        if not file:
-            return
-
-        path_jar = Path(file.name)
-        path_jar.resolve()
-        if not path_jar.is_file():
-            return
-
-        jar_string_var.set(path_jar)
-        jar_entry.xview("end")
-
-        if not sp_string_var.get():
-            path_sp = path_jar.parent.parent / "sp" / f"{path_jar.stem}.sp"
-            path_sp.resolve()
-            if not path_sp.is_file():
-                return
-
-            sp_string_var.set(path_sp)
-            sp_entry.xview("end")
-
-    def _browse_sp_in(
-        self,
-        jar_entry: tk.Entry,
-        jar_string_var: tk.StringVar,
-        sp_entry: tk.Entry,
-        sp_string_var: tk.StringVar,
-    ):
-        file = fd.askopenfile(filetypes=[("Scratchpad (*.sp)", "*.sp")])
-        if not file:
-            return
-
-        path_sp = Path(file.name)
-        path_sp.resolve()
-        if not path_sp.is_file():
-            return
-
-        sp_string_var.set(path_sp)
-        sp_entry.xview("end")
-
-        if not jar_string_var.get():
-            path_jar = path_sp.parent.parent / "bin" / f"{path_sp.stem}.jar"
-            path_jar.resolve()
-            if not path_jar.is_file():
-                return
-
-            jar_string_var.set(path_jar)
-            jar_entry.xview("end")
-
-    def _browse_save(
-        self,
-        save_entry: tk.Entry,
-        save_string_var: tk.StringVar,
-        save_info_string_var: tk.StringVar,
-    ):
-        file = fd.askopenfile(filetypes=[("Scratchpad (*.sp)", "*.sp")])
-        if not file:
-            return
-
-        file_path = Path(file.name)
-        file_path.resolve()
-        if not file_path.is_file():
-            return
-
+    def _sp_is_valid(self, sp: bytes, show_message: bool = False) -> bool:
         # Do some basic checks on the save
-        sp = file_path.read_bytes()
         (sp_size,) = struct.unpack_from("<I", sp, 0)
-        if sp_size == 511900:
-            (chapter_no,) = struct.unpack_from(">I", sp, 0x40 + 300 + 355 * 4)
-            save_info_string_var.set(f"Phantom of Network, Chapter {chapter_no}")
-        elif sp_size == 512000:
-            (chapter_no,) = struct.unpack_from(">I", sp, 0x40 + 400 + 444 * 4)
-            save_info_string_var.set(f"Legend of Network, Chapter {chapter_no}")
-        else:
-            save_info_string_var.set(f"INVALID SAVE DATA")
+        if not (
+            (self._patch_game == Game.PON and sp_size == 511900)
+            or (self._patch_game == Game.LON and sp_size == 512000)
+        ):
+            if show_message:
+                mb.showerror(
+                    title=self._title,
+                    message=f"This .SP file is not for {self._patch_game.value}!",
+                    parent=self._window,
+                )
+            return False
+        return True
 
-        save_string_var.set(file_path)
-        save_entry.xview("end")
+    def _open_page(self, page: Callable[[Self, tk.Widget], tk.Widget] | None = None):
+        if self._page:
+            self._page.destroy()
+        print(f"open page: {page}")
+        self._page = page(self._window)
+        self._page.grid(column=0, row=1, sticky=tk.NSEW)
+        self._page.focus()
 
-    def _browse_dir(
+    def _open_url(self, url: str):
+        if url.lower().startswith("http://") or url.lower().startswith("https://"):
+            webbrowser.open(url)
+
+    def _open_file(
         self,
-        dir_entry: tk.Entry,
-        dir_string_var: tk.StringVar,
+        entry: tk.Entry | None = None,
+        var_entry: tk.StringVar | None = None,
+        filetypes: list[tuple[str, str]] = [],
+        callback: Callable[[Path, bytes], bool] = None,
+    ):
+        filetypes.append(("All files (*.*)", "*.*"))
+        file = fd.askopenfile(filetypes=filetypes)
+        if not file:
+            return
+
+        path = Path(file.name)
+        path.resolve()
+        if not path.is_file():
+            return
+
+        if callback:
+            try:
+                file_bytes = path.read_bytes()
+            except:
+                mb.showerror(
+                    title=self._title,
+                    message="Cannot open file!",
+                    parent=self._window,
+                )
+                return
+            if not callback(path, file_bytes):
+                return
+        if var_entry:
+            var_entry.set(path)
+        if entry:
+            entry.xview("end")
+
+    def _open_dir(
+        self,
+        entry: tk.Entry | None = None,
+        var_entry: tk.StringVar | None = None,
+        callback: Callable[[Path], bool] = None,
     ):
         dir = fd.askdirectory()
         if not dir:
             return
 
-        dir_path = Path(dir)
-        dir_path.resolve()
-        if not dir_path.is_dir():
+        path = Path(dir)
+        path.resolve()
+        if not path.is_dir():
             return
 
-        dir_string_var.set(dir_path)
-        dir_entry.xview("end")
+        if callback:
+            if not callback(path):
+                return
+        if var_entry:
+            var_entry.set(path)
+        if entry:
+            entry.xview("end")
 
-    def _patch(self, path_in: str, path_out: str):
-        try:
-            Patcher(path_in=path_in, path_out=path_out).patch()
-        except Exception as ex:
-            mb.showerror(title="Error", message=f"{ex}")
+    def _browse_dir(
+        self,
+        master: tk.Widget,
+        var: tk.StringVar | None = None,
+        callback: Callable[[Path], bool] | None = None,
+    ) -> tk.Widget:
+        return self._browse(
+            master=master,
+            var=var,
+            command=lambda entry, var: self._open_dir(
+                entry=entry,
+                var_entry=var,
+                callback=callback,
+            ),
+        )
+
+    def _browse_file(
+        self,
+        master: tk.Widget,
+        var: tk.StringVar | None = None,
+        filetypes: list[tuple[str, str]] = [],
+        callback: Callable[[Path, bytes], bool] | None = None,
+    ) -> tk.Widget:
+        return self._browse(
+            master=master,
+            var=var,
+            command=lambda entry, var: self._open_file(
+                entry=entry,
+                var_entry=var,
+                filetypes=filetypes,
+                callback=callback,
+            ),
+        )
+
+    def _browse(
+        self,
+        master: tk.Widget,
+        var: tk.StringVar | None = None,
+        command: Callable[[], None] | None = None,
+    ) -> tk.Widget:
+        grid = ttk.Frame(
+            master=master,
+        )
+        grid.columnconfigure(0, weight=1)
+        grid.columnconfigure(1, weight=0)
+
+        var_path = var if var else tk.StringVar()
+
+        entry_browse = ttk.Entry(
+            master=grid,
+            style="File.TEntry",
+            width=self._entry_width,
+            textvariable=var_path,
+            cursor="arrow",
+        )
+        GUI._make_entry_readonly(entry_browse)
+        entry_browse.grid(
+            column=0,
+            row=0,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+        )
+        entry_browse.xview("end")
+
+        button_browse = ttk.Button(
+            master=grid,
+            text="Browse...",
+            style="Browse.TButton",
+        )
+        button_browse.grid(
+            column=1,
+            row=0,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+        )
+        button_browse.configure(
+            command=lambda: command(entry_browse, var_path),
+        )
+
+        return grid
+
+    def _page_select_patch(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            self._prev_page = None
+            self._prev_button.configure(text="")
+            self._prev_button.configure(state=tk.DISABLED)
+            if self._patch_zip:
+                if self._patch_has_license():
+                    self._next_page = self._page_license
+                else:
+                    self._next_page = self._page_in_files
+                self._next_button.configure(state=tk.NORMAL)
+            else:
+                self._next_button.configure(state=tk.DISABLED)
+
+        def load_patch(patch_path: Path, patch_bytes: bytes) -> bool:
+            try:
+                patch_io = BytesIO(patch_bytes)
+                patch_zip = ZipFile(patch_io)
+                manifest_bytes = patch_zip.read("manifest.toml")
+                manifest_str = manifest_bytes.decode()
+                manifest = toml.loads(manifest_str)
+
+                patcher_version = Version.parse(manifest["patcher_version"])
+                if patcher_version > self._version:
+                    mb.showerror(
+                        title=self._title,
+                        message=f"This patch requires patcher version {patcher_version} or newer.",
+                        parent=self._window,
+                    )
+                    return False
+
+                for x in Game:
+                    # TODO Add LoN support
+                    if x.value == manifest["game"] and x.value == Game.PON.value:
+                        patch_game = x
+                        break
+                else:
+                    mb.showerror(
+                        title=self._title,
+                        message=f"Patch for game \"{manifest['game']}\" is not supported.",
+                        parent=self._window,
+                    )
+                    return False
+
+                patch_name = manifest["name"]
+                patch_author = manifest["author"]
+                patch_version = manifest["version"]
+                patch_url = manifest["url"]
+            except Exception as ex:
+                mb.showerror(
+                    title=self._title,
+                    message="Selected file is not a valid patch!",
+                    detail=f"Exception: {ex}",
+                    parent=self._window,
+                )
+                return False
+            self._var_patch_name.set(patch_name)
+            self._var_patch_game.set(patch_game.value)
+            self._var_patch_author.set(patch_author)
+            self._var_patch_version.set(patch_version)
+            self._var_patch_url.set(patch_url)
+            self._var_patch_url_display.set("Click to open")
+            self._patch_zip = patch_zip
+            self._patch_manifest = manifest
+            self._patch_game = patch_game
+
+            # Rebuild info grid
+            nonlocal info_grid
+            info_grid.destroy()
+            info_grid = self._patch_info_grid(master=grid)
+            info_grid.grid(column=0, row=2, padx=self._grid_padx, pady=self._grid_pady)
+
+            # Reset next pages
+            self._var_patch_license_accepted.set(0)
+            self._var_in_jar_path.set("")
+            self._var_in_sp_path.set("")
+            self._var_save_migrate_option.set(value=SaveMigrateOptions.INVALID.value)
+            self._var_in_save_path.set("")
+            self._var_out_dir_path.set("")
+            self._in_jar = None
+            self._in_sp = None
+            self._in_save = None
+            print(f"loaded patch: {patch_path.name}")
+            update_navigation()
+            return True
+
+        update_navigation()
+
+        page = ttk.Frame(
+            master=master,
+        )
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text='Click "Browse" and select the patch file, then click "Next".',
+            justify=tk.CENTER,
+        )
+        step_label.grid(
+            column=0,
+            row=0,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+        )
+
+        browse = self._browse_file(
+            master=grid,
+            var=self._var_patch_path,
+            filetypes=[("Zip archive (*.zip)", "*.zip")],
+            callback=load_patch,
+        )
+        browse.grid(
+            column=0,
+            row=1,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+        )
+
+        info_grid = self._patch_info_grid(master=grid)
+        info_grid.grid(column=0, row=2, padx=self._grid_padx, pady=self._grid_pady)
+
+        grid.grid(column=1, row=1, sticky=tk.NSEW)
+
+        return page
+
+    def _game_info_grid(self, master: tk.Widget) -> tk.Widget:
+        info_grid = ttk.Labelframe(
+            master=master,
+            text="Game info",
+        )
+        info_grid.columnconfigure(0, weight=0)
+        info_grid.columnconfigure(1, weight=1)
+
+        label_game = ttk.Label(
+            master=info_grid, text="Game: ", width=self._info_label_width
+        )
+        label_game.grid(
+            column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+        )
+
+        label_patch = ttk.Label(
+            master=info_grid, text="Patch: ", width=self._info_label_width
+        )
+        label_patch.grid(
+            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+        )
+
+        label_game2 = ttk.Label(
+            master=info_grid, text=self._patch_game.value, width=self._info_value_width
+        )
+        label_game2.grid(
+            column=1, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+
+        label_patch2 = ttk.Label(
+            master=info_grid,
+            text=f"{self._var_patch_name.get()} v{self._var_patch_version.get()}",
+            width=self._info_value_width,
+        )
+        label_patch2.grid(
+            column=1, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+
+        label_game.configure(state=tk.DISABLED)
+        label_patch.configure(state=tk.DISABLED)
+
+        return info_grid
+
+    def _save_info_grid(self, master: tk.Widget) -> tk.Widget:
+        info_grid = ttk.Labelframe(
+            master=master,
+            text="Save info",
+        )
+        info_grid.columnconfigure(0, weight=0)
+        info_grid.columnconfigure(1, weight=1)
+
+        val_location = "Start of Chapter 1"
+        val_stats = "100 HP  \u2013  0 Zennys  \u2013  0 BugFrags"
+
+        # Parse save data
+        sp = self._get_active_save()
+        if sp:
+            match self._patch_game:
+                case Game.PON:
+                    (menu,) = struct.unpack_from(">i", sp, 0x40 + 300 + 16 * 4)
+                    (max_hp,) = struct.unpack_from(">i", sp, 0x40 + 300 + 3 * 4)
+                    (zenny, bugfrag) = struct.unpack_from(">ii", sp, 0x40 + 300 + 5 * 4)
+                    (cyberworld_no,) = struct.unpack_from(">i", sp, 0x40 + 300 + 0 * 4)
+                    (real_world_no,) = struct.unpack_from(
+                        ">i", sp, 0x40 + 300 + 354 * 4
+                    )
+                    (chapter_no, chapter_flag) = struct.unpack_from(
+                        ">ii", sp, 0x40 + 300 + 355 * 4
+                    )
+                    val_location = f"Chapter {chapter_no}"
+                    if chapter_flag >= 0:
+                        if menu == 3:
+                            # Cyberworld
+                            val_location += (
+                                f"  \u2013  {PON_CYBERWORLD_MAPS[cyberworld_no]}"
+                            )
+                        else:
+                            # Real world
+                            val_location += (
+                                f"  \u2013  {PON_REAL_WORLD_MAPS[real_world_no]}"
+                            )
+                    else:
+                        val_location = f"Start of Chapter {chapter_no}"
+                    val_stats = f"{max_hp} HP  \u2013  {zenny} Zennys  \u2013  {bugfrag} BugFrags"
+                case Game.LON:
+                    (chapter_no,) = struct.unpack_from(">i", sp, 0x40 + 400 + 444 * 4)
+                    val_location = f"Chapter {chapter_no}"
+                    val_stats = ""
+                case _:
+                    assert False
+
+        label_location = ttk.Label(
+            master=info_grid, text="Saved at: ", width=self._info_label_width
+        )
+        label_location.grid(
+            column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+        )
+
+        label_stats = ttk.Label(
+            master=info_grid, text="Stats: ", width=self._info_label_width
+        )
+        label_stats.grid(
+            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+        )
+
+        label_location2 = ttk.Label(
+            master=info_grid, text=val_location, width=self._info_value_width
+        )
+        label_location2.grid(
+            column=1, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+
+        label_stats2 = ttk.Label(
+            master=info_grid, text=val_stats, width=self._info_value_width
+        )
+        label_stats2.grid(
+            column=1, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+
+        label_location.configure(state=tk.DISABLED)
+        label_stats.configure(state=tk.DISABLED)
+
+        return info_grid
+
+    def _get_active_save(self) -> bytes | None:
+        sp = None
+        match self._var_save_migrate_option.get():
+            case SaveMigrateOptions.MIGRATE_ORIGINAL.value:
+                sp = self._in_sp
+            case SaveMigrateOptions.MIGRATE_EXISTING.value:
+                sp = self._in_save
+        return sp
+
+    def _patch_info_grid(self, master: tk.Widget, full: bool = True) -> tk.Widget:
+        info_grid = ttk.Labelframe(
+            master=master,
+            text="Patch info",
+        )
+        # trick to avoid URL hitbox being too wide
+        info_grid.columnconfigure(0, weight=0)
+        info_grid.columnconfigure(1, weight=0)
+        info_grid.columnconfigure(2, weight=1)
+
+        label_name = ttk.Label(
+            master=info_grid, text="Name: ", width=self._info_label_width
+        )
+        label_name.grid(
+            column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+        )
+
+        label_game = ttk.Label(
+            master=info_grid, text="Game: ", width=self._info_label_width
+        )
+        label_game.grid(
+            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+        )
+
+        if full:
+            label_author = ttk.Label(
+                master=info_grid, text="Author: ", width=self._info_label_width
+            )
+            label_author.grid(
+                column=0, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+            )
+
+        label_version = ttk.Label(
+            master=info_grid, text="Version: ", width=self._info_label_width
+        )
+        label_version.grid(
+            column=0, row=3, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+        )
+
+        if full:
+            label_url = ttk.Label(
+                master=info_grid, text="Website: ", width=self._info_label_width
+            )
+            label_url.grid(
+                column=0, row=4, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+            )
+
+        label_name2 = ttk.Label(
+            master=info_grid,
+            textvariable=self._var_patch_name,
+            width=self._info_value_width,
+        )
+        label_name2.grid(
+            column=1,
+            row=0,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+            sticky=tk.W,
+            columnspan=2,
+        )
+
+        label_game2 = ttk.Label(
+            master=info_grid,
+            textvariable=self._var_patch_game,
+            width=self._info_value_width,
+        )
+        label_game2.grid(
+            column=1,
+            row=1,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+            sticky=tk.W,
+            columnspan=2,
+        )
+
+        if full:
+            label_author2 = ttk.Label(
+                master=info_grid,
+                textvariable=self._var_patch_author,
+                width=self._info_value_width,
+            )
+            label_author2.grid(
+                column=1,
+                row=2,
+                padx=self._grid_padx,
+                pady=self._grid_pady,
+                sticky=tk.W,
+                columnspan=2,
+            )
+
+        label_version2 = ttk.Label(
+            master=info_grid,
+            textvariable=self._var_patch_version,
+            width=self._info_value_width,
+        )
+        label_version2.grid(
+            column=1,
+            row=3,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+            sticky=tk.W,
+            columnspan=2,
+        )
+
+        if full:
+            label_url2 = ttk.Label(
+                master=info_grid,
+                textvariable=self._var_patch_url_display,
+                width=self._info_value_width,
+                style="Url.TLabel",
+            )
+            label_url2.grid(
+                column=1,
+                row=4,
+                padx=self._grid_padx,
+                pady=self._grid_pady,
+                sticky=tk.NSEW,
+            )
+            label_url2.bind("<1>", lambda e: self._open_url(self._var_patch_url.get()))
+
+        if not self._patch_zip:
+            label_name.configure(state=tk.DISABLED)
+            label_game.configure(state=tk.DISABLED)
+            if full:
+                label_author.configure(state=tk.DISABLED)
+            label_version.configure(state=tk.DISABLED)
+            if full:
+                label_url.configure(state=tk.DISABLED)
         else:
-            mb.showinfo(title="Info", message="Patched successfully!")
-            self._window.destroy()
+            if full:
+                label_url2.configure(cursor="hand2")
+
+        # Remove these lines to have labels show up black
+        label_name.configure(state=tk.DISABLED)
+        label_game.configure(state=tk.DISABLED)
+        if full:
+            label_author.configure(state=tk.DISABLED)
+        label_version.configure(state=tk.DISABLED)
+        if full:
+            label_url.configure(state=tk.DISABLED)
+
+        return info_grid
+
+    def _page_license(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            self._prev_page = self._page_select_patch
+            self._prev_button.configure(text="< Back")
+            self._prev_button.configure(state=tk.NORMAL)
+
+            accepted = (
+                self._var_patch_license_accepted
+                and self._var_patch_license_accepted.get()
+            )
+            print(f"accepted license: {accepted}")
+            if accepted:
+                self._next_page = self._page_in_files
+                self._next_button.configure(state=tk.NORMAL)
+            else:
+                self._next_page = None
+                self._next_button.configure(state=tk.DISABLED)
+
+        update_navigation()
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text="This patch has a license or terms of use.\nYou must agree before continuing.",
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        license_text = st.ScrolledText(master=grid, width=50, height=13, wrap="word")
+        license_text.insert(tk.INSERT, self._patch_zip.read("license.txt").decode())
+        license_text.configure(cursor="arrow", font=("helvetica 9"))
+        GUI._make_entry_readonly(license_text)
+        license_text.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        agree_checkbox = ttk.Checkbutton(
+            master=grid,
+            text="I understand and agree to these terms",
+            variable=self._var_patch_license_accepted,
+            command=update_navigation,
+        )
+        agree_checkbox.grid(column=0, row=2, padx=self._grid_padx, pady=self._grid_pady)
+
+        grid.grid(column=1, row=1)
+
+        return page
+
+    def _page_in_files(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            if self._patch_has_license():
+                self._prev_page = self._page_license
+            else:
+                self._prev_page = self._page_select_patch
+            self._prev_button.configure(text="< Back")
+            self._prev_button.configure(state=tk.NORMAL)
+
+            if self._in_jar and self._in_sp:
+                self._next_page = self._page_save_options
+                self._next_button.configure(state=tk.NORMAL)
+            else:
+                self._next_page = None
+                self._next_button.configure(state=tk.DISABLED)
+
+        def check_matching_jar_sp():
+            if (
+                self._var_in_jar_path
+                and self._var_in_jar_path.get()
+                and self._var_in_sp_path
+                and self._var_in_sp_path.get()
+            ):
+                try:
+                    jar_path = Path(self._var_in_jar_path.get())
+                    sp_path = Path(self._var_in_sp_path.get())
+                    if (
+                        jar_path.parent.stem == "bin"
+                        and sp_path.parent.stem == "sp"
+                        and jar_path.parent.parent == sp_path.parent.parent
+                    ):
+                        # Should be OK
+                        return
+                except:
+                    pass
+                mb.showwarning(
+                    title=self._title,
+                    message="Warning: .JAR and .SP may not be matching.",
+                    parent=self._window,
+                )
+
+        def validate_jar(
+            jar_path: Path, jar_bytes: bytes, show_message: bool = False
+        ) -> bool:
+            try:
+                jar_io = BytesIO(jar_bytes)
+                jar_zip = ZipFile(jar_io)
+            except Exception as ex:
+                if show_message:
+                    mb.showerror(
+                        title=self._title,
+                        message="Selected file is not a valid .JAR file!",
+                        detail=f"Exception: {ex}",
+                        parent=self._window,
+                    )
+                return False
+            self._in_jar = jar_zip
+            self._var_in_jar_path.set(str(jar_path))
+            entry_jar.xview("end")
+            print(f"loaded jar: {jar_path.name}")
+            return True
+
+        def validate_sp(
+            sp_path: Path, sp_bytes: bytes, show_message: bool = False
+        ) -> bool:
+            try:
+                if not self._sp_is_valid(sp_bytes, show_message=show_message):
+                    return False
+            except Exception as ex:
+                if show_message:
+                    mb.showerror(
+                        title=self._title,
+                        message="Selected file is not a valid .SP file!",
+                        detail=f"Exception: {ex}",
+                        parent=self._window,
+                    )
+                return False
+            self._in_sp = sp_bytes
+            self._var_in_sp_path.set(str(sp_path))
+            entry_sp.xview("end")
+            print(f"loaded sp: {sp_path.name}")
+            return True
+
+        def load_jar(jar_path: Path, jar_bytes: bytes) -> bool:
+            if not validate_jar(jar_path, jar_bytes, show_message=True):
+                return False
+            if not self._var_in_sp_path.get():
+                try:
+                    sp_path = jar_path.parent.parent / "sp" / f"{jar_path.stem}.sp"
+                    sp_path.resolve()
+                    sp_bytes = sp_path.read_bytes()
+                    print("auto loading sp")
+                    if validate_sp(sp_path, sp_bytes):
+                        mb.showinfo(
+                            title=self._title,
+                            message="Automatically found matching .SP file!",
+                            parent=self._window,
+                        )
+                    else:
+                        mb.showwarning(
+                            title=self._title,
+                            message=f"Found a matching .SP file, but it is not for {self._patch_game.value}!\nYou may have selected the wrong .JAR file.",
+                            parent=self._window,
+                        )
+                except:
+                    pass
+            update_navigation()
+            check_matching_jar_sp()
+            return True
+
+        def load_sp(sp_path: Path, sp_bytes: bytes) -> bool:
+            if not validate_sp(sp_path, sp_bytes, show_message=True):
+                return False
+            if not self._var_in_jar_path.get():
+                try:
+                    jar_path = sp_path.parent.parent / "bin" / f"{sp_path.stem}.jar"
+                    jar_path.resolve()
+                    jar_bytes = jar_path.read_bytes()
+                    print("auto loading jar")
+                    if validate_jar(jar_path, jar_bytes):
+                        mb.showinfo(
+                            title=self._title,
+                            message="Automatically found matching .JAR file!",
+                            parent=self._window,
+                        )
+                except:
+                    pass
+            update_navigation()
+            check_matching_jar_sp()
+            return True
+
+        update_navigation()
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text='Click "Browse" and select the ORIGINAL Japanese game files\nprovided by SciLab Secrets.',
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        padding = ttk.Frame(master=grid, height=10)
+        padding.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        jar_label = ttk.Label(master=grid, text="Original .JAR file:")
+        jar_label.grid(column=0, row=2, padx=self._grid_padx, pady=0, sticky=tk.NSEW)
+
+        browse_jar = self._browse_file(
+            master=grid,
+            var=self._var_in_jar_path,
+            filetypes=[("Java archive (*.jar)", "*.jar")],
+            callback=load_jar,
+        )
+        browse_jar.grid(column=0, row=3, padx=self._grid_padx, pady=self._grid_pady)
+
+        sp_label = ttk.Label(master=grid, text="Original .SP file:")
+        sp_label.grid(column=0, row=4, padx=self._grid_padx, pady=0, sticky=tk.NSEW)
+
+        browse_sp = self._browse_file(
+            master=grid,
+            var=self._var_in_sp_path,
+            filetypes=[("Scratchpad file (*.sp)", "*.sp")],
+            callback=load_sp,
+        )
+        browse_sp.grid(column=0, row=5, padx=self._grid_padx, pady=self._grid_pady)
+
+        entry_jar: tk.Entry = browse_jar.children["!entry"]
+        entry_sp: tk.Entry = browse_sp.children["!entry"]
+
+        grid.grid(column=1, row=1)
+
+        return page
+
+    def _page_save_options(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            self._prev_page = self._page_in_files
+            self._prev_button.configure(state=tk.NORMAL)
+
+            if (
+                not self._var_save_migrate_option
+                or self._var_save_migrate_option.get()
+                == SaveMigrateOptions.INVALID.value
+                or (
+                    self._var_save_migrate_option.get()
+                    == SaveMigrateOptions.MIGRATE_EXISTING.value
+                    and not self._in_save
+                )
+            ):
+                self._next_page = None
+                self._next_button.configure(state=tk.DISABLED)
+            else:
+                self._next_page = self._page_save_info
+                self._next_button.configure(state=tk.NORMAL)
+
+        def update_browse():
+            if (
+                self._var_save_migrate_option
+                and self._var_save_migrate_option.get()
+                == SaveMigrateOptions.MIGRATE_EXISTING.value
+            ):
+                save_browse.children["!entry"].configure(state=tk.NORMAL)
+                save_browse.children["!button"].configure(state=tk.NORMAL)
+            else:
+                save_browse.children["!entry"].configure(state=tk.DISABLED)
+                save_browse.children["!button"].configure(state=tk.DISABLED)
+            update_navigation()
+
+        def load_save(save_path: Path, save_bytes: bytes) -> bool:
+            if not self._sp_is_valid(save_bytes, show_message=True):
+                return False
+            self._in_save = save_bytes
+            print(f"loaded save: {save_path.name}")
+            update_navigation()
+            return True
+
+        update_navigation()
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text="Choose whether to start a new game or to migrate save data.",
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        save_group = ttk.Labelframe(master=grid, text="Save data options")
+
+        radio_group = ttk.Frame(master=save_group)
+
+        radio_new = ttk.Radiobutton(
+            master=radio_group,
+            text="Start a new game",
+            variable=self._var_save_migrate_option,
+            value=SaveMigrateOptions.NEW_GAME.value,
+            command=update_browse,
+        )
+        radio_new.grid(
+            column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+        radio_orig = ttk.Radiobutton(
+            master=radio_group,
+            text="Migrate from Japanese version",
+            variable=self._var_save_migrate_option,
+            value=SaveMigrateOptions.MIGRATE_ORIGINAL.value,
+            command=update_browse,
+        )
+        radio_orig.grid(
+            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+        radio_prev = ttk.Radiobutton(
+            master=radio_group,
+            text="Migrate from existing save data:",
+            variable=self._var_save_migrate_option,
+            value=SaveMigrateOptions.MIGRATE_EXISTING.value,
+            command=update_browse,
+        )
+        radio_prev.grid(
+            column=0, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+
+        radio_group.grid(column=0, row=0)
+
+        save_browse = self._browse_file(
+            master=save_group,
+            var=self._var_in_save_path,
+            filetypes=[("Scratchpad file (*.sp)", "*.sp")],
+            callback=load_save,
+        )
+        save_browse.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        save_group.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        grid.grid(column=1, row=1)
+
+        update_browse()
+
+        return page
+
+    def _page_save_info(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            self._prev_page = self._page_save_options
+            self._prev_button.configure(state=tk.NORMAL)
+
+            self._next_page = self._page_out_files
+            self._next_button.configure(text="Next >")
+            self._next_button.configure(state=tk.NORMAL)
+
+        update_navigation()
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text="Proceeding to patch with the following settings.\nIs this correct?",
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        game_info = self._game_info_grid(master=grid)
+        game_info.grid(
+            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.EW
+        )
+
+        save_info = self._save_info_grid(master=grid)
+        save_info.grid(
+            column=0, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.EW
+        )
+
+        grid.grid(column=1, row=1)
+
+        return page
+
+    def _page_out_files(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            self._prev_page = self._page_save_info
+            self._prev_button.configure(state=tk.NORMAL)
+
+            self._next_button.configure(text="Apply Patch!")
+            if self._var_out_dir_path and self._var_out_dir_path.get():
+                self._next_page = self._page_apply_patch
+                self._next_button.configure(state=tk.NORMAL)
+            else:
+                self._next_page = None
+                self._next_button.configure(state=tk.DISABLED)
+
+        def open_dir(path_dir: Path) -> bool:
+            print(f"output folder: {path_dir}")
+            self._var_out_dir_path.set(str(path_dir))
+            update_navigation()
+            return True
+
+        update_navigation()
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text='Choose where to save the output files.\n\nThen, click "Apply Patch!"',
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        padding = ttk.Frame(master=grid, height=10)
+        padding.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        jar_label = ttk.Label(master=grid, text="Output folder:")
+        jar_label.grid(column=0, row=2, padx=self._grid_padx, pady=0, sticky=tk.NSEW)
+
+        browse_dir = self._browse_dir(
+            master=grid, var=self._var_out_dir_path, callback=open_dir
+        )
+        browse_dir.grid(column=0, row=3, padx=self._grid_padx, pady=self._grid_pady)
+
+        grid.grid(column=1, row=1)
+
+        return page
+
+    def _page_apply_patch(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            self._prev_page = self._page_out_files
+            self._prev_button.configure(text="")
+            self._prev_button.configure(state=tk.DISABLED)
+
+            self._next_button.configure(text="Exit")
+            self._next_button.configure(state=tk.NORMAL)
+            self._next_button.configure(command=lambda: self._window.destroy())
+
+        update_navigation()
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text='Patch applied successfully!\n\nClick "Exit" to close this window.',
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        grid.grid(column=1, row=1)
+
+        return page
+
+    def show(self):
+        self._window: tk.Tk = tk.Tk()
+        self._window.geometry("400x400")
+        self._window.title(self._title)
+        self._window.resizable(False, False)
+        style = ttk.Style(self._window)
+        style.configure(
+            "File.TEntry",
+            padding=(5, 5),
+        )
+        style.configure(
+            "Browse.TButton",
+            padding=(5, 5),
+        )
+        style.configure(
+            "Page.TLabelframe",
+            padding=(20, 20),
+        )
+        style.configure(
+            "Navi.TButton",
+            padding=(10, 10),
+        )
+        style.configure(
+            "Window.TFrame",
+        )
+        style.configure(
+            "Head.TFrame",
+            background="gray",
+            padding=(20, 20),
+        )
+        style.configure(
+            "Navi.TFrame",
+            background="gray",
+            padding=(20, 20),
+        )
+        style.configure(
+            "Url.TLabel",
+            foreground="blue",
+        )
+        style.configure(
+            "Green.TFrame",
+            background="green",
+        )
+
+        self._var_patch_path: tk.StringVar = tk.StringVar()
+        self._var_patch_name: tk.StringVar = tk.StringVar()
+        self._var_patch_game: tk.StringVar = tk.StringVar()
+        self._var_patch_author: tk.StringVar = tk.StringVar()
+        self._var_patch_version: tk.StringVar = tk.StringVar()
+        self._var_patch_url: tk.StringVar = tk.StringVar()
+        self._var_patch_url_display: tk.StringVar = tk.StringVar()
+        self._var_patch_license: tk.StringVar = tk.StringVar()
+        self._var_patch_license_accepted: tk.IntVar = tk.IntVar()
+        self._var_in_jar_path: tk.StringVar = tk.StringVar()
+        self._var_in_sp_path: tk.StringVar = tk.StringVar()
+        self._var_save_migrate_option: tk.IntVar = tk.IntVar(
+            value=SaveMigrateOptions.INVALID.value
+        )
+        self._var_in_save_path: tk.StringVar = tk.StringVar()
+        self._var_out_dir_path: tk.StringVar = tk.StringVar()
+
+        self._window.columnconfigure(0, weight=1)
+        self._window.rowconfigure(0, weight=0)
+        self._window.rowconfigure(1, weight=1)
+        self._window.rowconfigure(2, weight=0)
+
+        self._head: tk.Widget = self._header(self._window)
+        self._navi: tk.Widget = self._navigation(self._window)
+
+        self._head.grid(column=0, row=0, sticky=tk.NSEW)
+        self._navi.grid(column=0, row=2, sticky=tk.NSEW)
+
+        self._open_page(self._page_select_patch)
+
+        self._window.mainloop()

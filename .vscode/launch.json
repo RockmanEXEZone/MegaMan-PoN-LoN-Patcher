@@ -8,7 +8,7 @@
 			"name": "Python: Module",
 			"type": "python",
 			"request": "launch",
-			"module": "trez.pon-lon-patcher",
+			"module": "trez.pon_lon_patcher",
 			"justMyCode": true
 		}
 	]

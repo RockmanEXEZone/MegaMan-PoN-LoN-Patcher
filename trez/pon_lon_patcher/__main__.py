@@ -4,7 +4,10 @@ from .gui import GUI
 
 
 def main() -> int:
-    GUI("MMBN PoN & LoN patcher").show()
+    GUI(
+        title="MMBN PoN & LoN patcher",
+        version="1.0.0",
+    ).show()
     return 0
 
 
