@@ -1,4 +1,7 @@
+import os
+import re
 import sys
+import traceback
 
 from .gui import GUI
 

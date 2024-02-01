@@ -1,3 +1,5 @@
+import os
+import re
 import struct
 import tkinter as tk
 import tkinter.filedialog as fd
@@ -5,18 +7,21 @@ import tkinter.messagebox as mb
 import tkinter.scrolledtext as st
 import tkinter.ttk as ttk
 import toml
+import traceback
 import webbrowser
+from concurrent.futures import Future, ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from semver import Version
 from typing import Callable, Self
 from zipfile import ZipFile
 
-from .patcher import Patcher
+from .sp import init_save, migrate_save, rebuild_cache
 from .enums import *
+from .patcher import Patcher
 
 
-class GUI:
+class GUI(object):
     def __init__(self, title: str, version: str):
         self._title: str = title
         self._version: Version = Version.parse(version)
@@ -49,6 +54,7 @@ class GUI:
         self._var_save_migrate_option: tk.IntVar | None = None
         self._var_in_save_path: tk.StringVar | None = None
         self._var_out_dir_path: tk.StringVar | None = None
+        self._var_result_error: tk.StringVar | None = None
 
         self._prev_page: Callable[[Self, tk.Widget], tk.Widget] | None = None
         self._next_page: Callable[[Self, tk.Widget], tk.Widget] | None = None
@@ -59,6 +65,16 @@ class GUI:
         self._in_jar: ZipFile | None = None
         self._in_sp: bytes | None = None
         self._in_save: bytes | None = None
+
+        self._patcher_future: Future | None = None
+        self._executor: ThreadPoolExecutor = ThreadPoolExecutor()
+        self._patcher_error: str = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self._executor.shutdown()
 
     @staticmethod
     def _make_entry_readonly(entry: tk.Entry):
@@ -1193,7 +1209,52 @@ class GUI:
 
     def _page_apply_patch(self, master: tk.Widget) -> tk.Widget:
         def update_navigation():
-            self._prev_page = self._page_out_files
+            self._prev_button.configure(text="")
+            self._prev_button.configure(state=tk.DISABLED)
+
+            self._next_button.configure(text="")
+            self._next_button.configure(state=tk.DISABLED)
+
+        update_navigation()
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text="Applying patch...",
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        progress_bar = ttk.Progressbar(
+            master=grid,
+            mode="indeterminate",
+            length=300,
+        )
+        progress_bar.grid(
+            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.EW
+        )
+        progress_bar.start(10)
+
+        grid.grid(column=1, row=1)
+
+        self._patcher_future = self._executor.submit(self._run_patcher)
+        self._wait_patcher()
+
+        return page
+
+    def _page_success(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
             self._prev_button.configure(text="")
             self._prev_button.configure(state=tk.DISABLED)
 
@@ -1226,6 +1287,123 @@ class GUI:
 
         return page
 
+    def _page_failed(self, master: tk.Widget) -> tk.Widget:
+        def update_navigation():
+            self._prev_button.configure(text="")
+            self._prev_button.configure(state=tk.DISABLED)
+
+            self._next_button.configure(text="Exit")
+            self._next_button.configure(state=tk.NORMAL)
+            self._next_button.configure(command=lambda: self._window.destroy())
+
+        def copy_error():
+            nonlocal copy_button_id
+            if copy_button_id is not None:
+                copy_button.after_cancel(copy_button_id)
+                copy_button_id = None
+
+            self._window.clipboard_clear()
+            self._window.clipboard_append(self._patcher_error)
+
+            copy_button.configure(text="Copied!")
+            copy_button_id = copy_button.after(1000, copy_error_done)
+
+        def copy_error_done():
+            copy_button.configure(text="Copy error")
+
+        update_navigation()
+
+        print(self._patcher_error)
+
+        page = ttk.Frame(master=master)
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(master=page)
+
+        step_label = ttk.Label(
+            master=grid,
+            text='Failed to apply patch!\n\nClick "Exit" to close this window.',
+            justify=tk.CENTER,
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        error_text = st.ScrolledText(master=grid, width=50, height=10, wrap="word")
+        error_text.insert(tk.INSERT, self._patcher_error)
+        error_text.configure(cursor="arrow", font=("helvetica 9"))
+        error_text.yview("end")
+        GUI._make_entry_readonly(error_text)
+        error_text.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        copy_button = ttk.Button(
+            master=grid, text="Copy error", style="Copy.TButton", command=copy_error
+        )
+        copy_button.grid(column=0, row=2, padx=self._grid_padx, pady=self._grid_pady)
+        copy_button_id: str | None = None
+
+        grid.grid(column=1, row=1)
+
+        return page
+
+    def _run_patcher(self):
+        match self._patch_game:
+            case Game.PON:
+                app_name = "PoN"
+            case Game.LON:
+                app_name = "LoN"
+
+        patcher = Patcher(patch_zip=self._patch_zip)
+        results = patcher.patch(
+            in_jar=self._in_jar,
+            in_sp=self._in_sp,
+        )
+        jar = results.jar
+        jam = results.jam
+        sp = results.sp
+
+        match self._var_save_migrate_option.get():
+            case SaveMigrateOptions.NEW_GAME.value:
+                sp = init_save(sp, self._patch_game)
+            case SaveMigrateOptions.MIGRATE_ORIGINAL.value:
+                sp = sp
+            case SaveMigrateOptions.MIGRATE_EXISTING.value:
+                sp = migrate_save(sp, self._in_save, self._patch_game)
+        
+        sp = rebuild_cache(jar, sp, self._patch_game)
+
+        out_dir = Path(self._var_out_dir_path.get())
+        (out_dir / "bin").mkdir(exist_ok=True)
+        (out_dir / "sp").mkdir(exist_ok=True)
+        (out_dir / "bin" / f"{app_name}.jar").write_bytes(jar)
+        (out_dir / "bin" / f"{app_name}.jam").write_bytes(jam)
+        (out_dir / "sp" / f"{app_name}.sp").write_bytes(sp)
+
+    def _wait_patcher(self, interval=100):
+        if self._patcher_future and not self._patcher_future.done():
+            self._window.after(interval, self._wait_patcher)
+        else:
+            try:
+                self._patcher_future.result()
+                self._open_page(self._page_success)
+            except Exception as ex:
+                self._patcher_error = "".join(
+                    [
+                        re.sub(
+                            r'^\s*File "([^"]*)"',
+                            lambda m: f'File "{os.path.basename(m.group(1))}"',
+                            l,
+                        )
+                        for l in traceback.format_exception(ex)
+                    ]
+                )
+                self._open_page(self._page_failed)
+
     def show(self):
         self._window: tk.Tk = tk.Tk()
         self._window.geometry("400x400")
@@ -1238,6 +1416,10 @@ class GUI:
         )
         style.configure(
             "Browse.TButton",
+            padding=(5, 5),
+        )
+        style.configure(
+            "Copy.TButton",
             padding=(5, 5),
         )
         style.configure(
