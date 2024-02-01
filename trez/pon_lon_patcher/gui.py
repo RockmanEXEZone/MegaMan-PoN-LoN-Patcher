@@ -1,6 +1,8 @@
+import math
 import os
 import re
 import struct
+import sys
 import tkinter as tk
 import tkinter.filedialog as fd
 import tkinter.messagebox as mb
@@ -12,13 +14,15 @@ import webbrowser
 from concurrent.futures import Future, ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
+from PIL import Image, ImageDraw, ImageTk
 from semver import Version
 from typing import Callable, Self
 from zipfile import ZipFile
 
-from .sp import init_save, migrate_save, rebuild_cache
+from . import images
 from .enums import *
 from .patcher import Patcher
+from .sp import init_save, migrate_save, rebuild_cache
 
 
 class GUI(object):
@@ -26,19 +30,32 @@ class GUI(object):
         self._title: str = title
         self._version: Version = Version.parse(version)
 
+        self._window_width: int = 500
+        self._window_height: int = 550
+        self._header_height: int = 75
+        self._navi_height: int = 75
         self._entry_width: int = 40
         self._grid_padx: int = 5
         self._grid_pady: int = 5
+        self._page_top_height: int = 20
+        self._page_bottom_height: int = 5
+        self._page_width: int = 400
+        self._page_marginx: int = 20
+        self._page_marginy: int = 25
         self._info_label_width: int = 8
         self._info_value_width: int = 45
+        self._shadow_height: int = 5
 
         self._window: tk.Tk | None = None
         self._head: tk.Widget | None = None
         self._navi: tk.Widget | None = None
         self._page: tk.Widget | None = None
+        self._bg: tk.Widget | None = None
 
         self._prev_button: tk.Button | None = None
         self._next_button: tk.Button | None = None
+
+        self._progress_bar: ttk.Progressbar | None = None
 
         self._var_patch_path: tk.StringVar | None = None
         self._var_patch_name: tk.StringVar | None = None
@@ -54,7 +71,7 @@ class GUI(object):
         self._var_save_migrate_option: tk.IntVar | None = None
         self._var_in_save_path: tk.StringVar | None = None
         self._var_out_dir_path: tk.StringVar | None = None
-        self._var_result_error: tk.StringVar | None = None
+        self._var_progress: tk.IntVar | None = None
 
         self._prev_page: Callable[[Self, tk.Widget], tk.Widget] | None = None
         self._next_page: Callable[[Self, tk.Widget], tk.Widget] | None = None
@@ -65,10 +82,20 @@ class GUI(object):
         self._in_jar: ZipFile | None = None
         self._in_sp: bytes | None = None
         self._in_save: bytes | None = None
+        self._can_exit: bool = True
 
         self._patcher_future: Future | None = None
         self._executor: ThreadPoolExecutor = ThreadPoolExecutor()
         self._patcher_error: str = ""
+
+        self._resampling: Image.Resampling = Image.Resampling.BICUBIC
+        self._img_icon: ImageTk.PhotoImage | None = None
+        self._img_header: ImageTk.PhotoImage | None = None
+        self._img_logo: ImageTk.PhotoImage | None = None
+        self._img_navi: ImageTk.PhotoImage | None = None
+        self._img_bg: ImageTk.PhotoImage | None = None
+        self._img_page_top: ImageTk.PhotoImage | None = None
+        self._img_page_bottom: ImageTk.PhotoImage | None = None
 
     def __enter__(self):
         return self
@@ -93,43 +120,153 @@ class GUI(object):
         entry.bind("<Key>", lambda e: "break")
 
     def _header(self, master: tk.Widget) -> tk.Widget:
+        header_w = self._window_width
+        header_h = self._header_height
+
+        bg_x = header_w // 2
+        bg_y = header_h // 2
+        bg_h = header_h
+        bg_w = round(images.HEADER.width * bg_h / images.HEADER.height)
+
+        logo_x = header_h // 2
+        logo_y = self._grid_pady
+        logo_h = header_h - self._grid_pady * 2
+        logo_w = round(images.LOGO.width * logo_h / images.LOGO.height)
+
+        version_x = header_w - header_h // 2
+        version_y = header_h // 2
+
+        if not self._img_header:
+            img = images.HEADER
+            img = img.resize((bg_w, bg_h), self._resampling)
+            self._img_header = ImageTk.PhotoImage(img)
+        if not self._img_logo:
+            img = images.LOGO
+            img = img.resize((logo_w, logo_h), self._resampling)
+            self._img_logo = ImageTk.PhotoImage(img)
+
         head = ttk.Frame(
             master=master,
+            width=header_w,
+            height=header_h,
             style="Head.TFrame",
         )
-        head.columnconfigure(0, weight=0)
-        head.columnconfigure(1, weight=1)
-        head.columnconfigure(2, weight=0)
-
-        title_label = ttk.Label(
+        canvas = tk.Canvas(
             master=head,
-            text="The Rockman EXE Zone",
-            cursor="hand2",
-        )
-        title_label.bind(
-            "<1>", lambda _: self._open_url("https://www.therockmanexezone.com")
-        )
-        title_label.grid(
-            column=0,
-            row=0,
-            padx=self._grid_padx,
-            pady=self._grid_pady,
+            width=header_w,
+            height=header_h,
+            highlightthickness=0,
         )
 
-        version_label = ttk.Label(
-            master=head,
+        canvas.create_image(
+            (bg_x, bg_y),
+            anchor=tk.CENTER,
+            image=self._img_header,
+        )
+        canvas.create_image(
+            (logo_x, logo_y),
+            anchor=tk.NW,
+            image=self._img_logo,
+        )
+        canvas.create_text(
+            (version_x, version_y),
+            anchor=tk.E,
             text=f"Patcher v{self._version}",
+            fill="white",
         )
-        version_label.grid(
-            column=2,
-            row=0,
-            padx=self._grid_padx,
-            pady=self._grid_pady,
-        )
+        canvas.grid(column=0, row=0, sticky=tk.NSEW)
+
+        def motion(e):
+            if (
+                e.x >= logo_x - self._grid_padx
+                and e.x < logo_x + logo_w + self._grid_padx
+                and e.y >= logo_y - self._grid_pady
+                and e.y < logo_y + logo_h + self._grid_pady
+            ):
+                canvas.configure(cursor="hand2")
+                canvas.bind(
+                    "<1>", lambda _: self._open_url("https://www.therockmanexezone.com")
+                )
+            else:
+                canvas.configure(cursor="arrow")
+                canvas.bind("<1>", lambda _: None)
+
+        canvas.bind("<Motion>", motion)
 
         return head
 
     def _navigation(self, master: tk.Widget) -> tk.Widget:
+        navi_w = self._window_width
+        navi_h = self._navi_height
+
+        bg_x = navi_w // 2
+        bg_y = navi_h // 2
+        bg_h = navi_h
+        bg_w = round(images.HEADER.width * bg_h / images.HEADER.height)
+
+        if not self._img_navi:
+            img = images.HEADER
+            img = img.resize((bg_w, bg_h), self._resampling)
+            self._img_navi = ImageTk.PhotoImage(img)
+
+        navi = tk.Frame(
+            master=master,
+            width=navi_w,
+            height=navi_h,
+        )
+        canvas = tk.Canvas(
+            master=navi,
+            width=navi_w,
+            height=navi_h,
+            highlightthickness=0,
+        )
+        navi.rowconfigure(0, weight=1)
+        navi.rowconfigure(1, weight=0)
+        navi.rowconfigure(2, weight=1)
+        navi.columnconfigure(0, weight=1)
+        navi.columnconfigure(1, weight=0)
+        navi.columnconfigure(2, weight=1)
+        navi.columnconfigure(3, weight=0)
+        navi.columnconfigure(4, weight=1)
+
+        canvas.create_image(
+            (bg_x, bg_y),
+            anchor=tk.CENTER,
+            image=self._img_navi,
+        )
+
+        self._prev_button = ttk.Button(
+            master=navi,
+            text="< Back",
+            style="Navi.TButton",
+            command=lambda: self._open_page(self._prev_page),
+        )
+        self._prev_button.grid(
+            row=1,
+            column=1,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+            sticky=tk.W,
+        )
+
+        self._next_button = ttk.Button(
+            master=navi,
+            text="Next >",
+            style="Navi.TButton",
+            command=lambda: self._open_page(self._next_page),
+        )
+        self._next_button.grid(
+            row=1,
+            column=3,
+            padx=self._grid_padx,
+            pady=self._grid_pady,
+            sticky=tk.E,
+        )
+
+        canvas.place(relx=0, rely=0, anchor=tk.NW)
+
+        return navi
+
         navi = ttk.Frame(
             master=master,
             style="Navi.TFrame",
@@ -196,7 +333,8 @@ class GUI(object):
             self._page.destroy()
         print(f"open page: {page}")
         self._page = page(self._window)
-        self._page.grid(column=0, row=1, sticky=tk.NSEW)
+        self._page.configure(style="Page.TFrame")
+        self._page.grid(column=1, row=3, sticky=tk.NSEW)
         self._page.focus()
 
     def _open_url(self, url: str):
@@ -302,6 +440,7 @@ class GUI(object):
     ) -> tk.Widget:
         grid = ttk.Frame(
             master=master,
+            style="Page.TFrame",
         )
         grid.columnconfigure(0, weight=1)
         grid.columnconfigure(1, weight=0)
@@ -344,7 +483,7 @@ class GUI(object):
     def _page_select_patch(self, master: tk.Widget) -> tk.Widget:
         def update_navigation():
             self._prev_page = None
-            self._prev_button.configure(text="")
+            self._prev_button.configure(text="< Back")
             self._prev_button.configure(state=tk.DISABLED)
             if self._patch_zip:
                 if self._patch_has_license():
@@ -431,6 +570,7 @@ class GUI(object):
 
         page = ttk.Frame(
             master=master,
+            style="Page.TFrame",
         )
 
         page.columnconfigure(0, weight=1)
@@ -441,12 +581,16 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text='Click "Browse" and select the patch file, then click "Next".',
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(
             column=0,
@@ -476,29 +620,44 @@ class GUI(object):
         return page
 
     def _game_info_grid(self, master: tk.Widget) -> tk.Widget:
+        info_grid_label = ttk.Label(
+            master,
+            text="Game info",
+            style="Page.TLabel",
+        )
         info_grid = ttk.Labelframe(
             master=master,
-            text="Game info",
+            labelwidget=info_grid_label,
+            style="Page.TLabelframe",
         )
         info_grid.columnconfigure(0, weight=0)
         info_grid.columnconfigure(1, weight=1)
 
         label_game = ttk.Label(
-            master=info_grid, text="Game: ", width=self._info_label_width
+            master=info_grid,
+            text="Game: ",
+            width=self._info_label_width,
+            style="Page.TLabel",
         )
         label_game.grid(
             column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
         )
 
         label_patch = ttk.Label(
-            master=info_grid, text="Patch: ", width=self._info_label_width
+            master=info_grid,
+            text="Patch: ",
+            width=self._info_label_width,
+            style="Page.TLabel",
         )
         label_patch.grid(
             column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
         )
 
         label_game2 = ttk.Label(
-            master=info_grid, text=self._patch_game.value, width=self._info_value_width
+            master=info_grid,
+            text=self._patch_game.value,
+            width=self._info_value_width,
+            style="Page.TLabel",
         )
         label_game2.grid(
             column=1, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
@@ -508,6 +667,7 @@ class GUI(object):
             master=info_grid,
             text=f"{self._var_patch_name.get()} v{self._var_patch_version.get()}",
             width=self._info_value_width,
+            style="Page.TLabel",
         )
         label_patch2.grid(
             column=1, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
@@ -519,9 +679,15 @@ class GUI(object):
         return info_grid
 
     def _save_info_grid(self, master: tk.Widget) -> tk.Widget:
-        info_grid = ttk.Labelframe(
+        info_grid_label = ttk.Label(
             master=master,
             text="Save info",
+            style="Page.TLabel",
+        )
+        info_grid = ttk.Labelframe(
+            master=master,
+            labelwidget=info_grid_label,
+            style="Page.TLabelframe",
         )
         info_grid.columnconfigure(0, weight=0)
         info_grid.columnconfigure(1, weight=1)
@@ -567,28 +733,40 @@ class GUI(object):
                     assert False
 
         label_location = ttk.Label(
-            master=info_grid, text="Saved at: ", width=self._info_label_width
+            master=info_grid,
+            text="Saved at: ",
+            width=self._info_label_width,
+            style="Page.TLabel",
         )
         label_location.grid(
             column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
         )
 
         label_stats = ttk.Label(
-            master=info_grid, text="Stats: ", width=self._info_label_width
+            master=info_grid,
+            text="Stats: ",
+            width=self._info_label_width,
+            style="Page.TLabel",
         )
         label_stats.grid(
             column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
         )
 
         label_location2 = ttk.Label(
-            master=info_grid, text=val_location, width=self._info_value_width
+            master=info_grid,
+            text=val_location,
+            width=self._info_value_width,
+            style="Page.TLabel",
         )
         label_location2.grid(
             column=1, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
         )
 
         label_stats2 = ttk.Label(
-            master=info_grid, text=val_stats, width=self._info_value_width
+            master=info_grid,
+            text=val_stats,
+            width=self._info_value_width,
+            style="Page.TLabel",
         )
         label_stats2.grid(
             column=1, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
@@ -609,9 +787,15 @@ class GUI(object):
         return sp
 
     def _patch_info_grid(self, master: tk.Widget, full: bool = True) -> tk.Widget:
+        info_grid_label = ttk.Label(
+            master,
+            text="Patch info",
+            style="Page.TLabel",
+        )
         info_grid = ttk.Labelframe(
             master=master,
-            text="Patch info",
+            labelwidget=info_grid_label,
+            style="Page.TLabelframe",
         )
         # trick to avoid URL hitbox being too wide
         info_grid.columnconfigure(0, weight=0)
@@ -619,14 +803,20 @@ class GUI(object):
         info_grid.columnconfigure(2, weight=1)
 
         label_name = ttk.Label(
-            master=info_grid, text="Name: ", width=self._info_label_width
+            master=info_grid,
+            text="Name: ",
+            width=self._info_label_width,
+            style="Page.TLabel",
         )
         label_name.grid(
             column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
         )
 
         label_game = ttk.Label(
-            master=info_grid, text="Game: ", width=self._info_label_width
+            master=info_grid,
+            text="Game: ",
+            width=self._info_label_width,
+            style="Page.TLabel",
         )
         label_game.grid(
             column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
@@ -634,14 +824,20 @@ class GUI(object):
 
         if full:
             label_author = ttk.Label(
-                master=info_grid, text="Author: ", width=self._info_label_width
+                master=info_grid,
+                text="Author: ",
+                width=self._info_label_width,
+                style="Page.TLabel",
             )
             label_author.grid(
                 column=0, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
             )
 
         label_version = ttk.Label(
-            master=info_grid, text="Version: ", width=self._info_label_width
+            master=info_grid,
+            text="Version: ",
+            width=self._info_label_width,
+            style="Page.TLabel",
         )
         label_version.grid(
             column=0, row=3, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
@@ -649,7 +845,10 @@ class GUI(object):
 
         if full:
             label_url = ttk.Label(
-                master=info_grid, text="Website: ", width=self._info_label_width
+                master=info_grid,
+                text="Website: ",
+                width=self._info_label_width,
+                style="Page.TLabel",
             )
             label_url.grid(
                 column=0, row=4, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
@@ -659,6 +858,7 @@ class GUI(object):
             master=info_grid,
             textvariable=self._var_patch_name,
             width=self._info_value_width,
+            style="Page.TLabel",
         )
         label_name2.grid(
             column=1,
@@ -673,6 +873,7 @@ class GUI(object):
             master=info_grid,
             textvariable=self._var_patch_game,
             width=self._info_value_width,
+            style="Page.TLabel",
         )
         label_game2.grid(
             column=1,
@@ -688,6 +889,7 @@ class GUI(object):
                 master=info_grid,
                 textvariable=self._var_patch_author,
                 width=self._info_value_width,
+                style="Page.TLabel",
             )
             label_author2.grid(
                 column=1,
@@ -702,6 +904,7 @@ class GUI(object):
             master=info_grid,
             textvariable=self._var_patch_version,
             width=self._info_value_width,
+            style="Page.TLabel",
         )
         label_version2.grid(
             column=1,
@@ -771,7 +974,10 @@ class GUI(object):
 
         update_navigation()
 
-        page = ttk.Frame(master=master)
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -781,16 +987,20 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text="This patch has a license or terms of use.\nYou must agree before continuing.",
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
-        license_text = st.ScrolledText(master=grid, width=50, height=13, wrap="word")
+        license_text = st.ScrolledText(master=grid, width=50, height=14, wrap="word")
         license_text.insert(tk.INSERT, self._patch_zip.read("license.txt").decode())
         license_text.configure(cursor="arrow", font=("helvetica 9"))
         GUI._make_entry_readonly(license_text)
@@ -801,6 +1011,7 @@ class GUI(object):
             text="I understand and agree to these terms",
             variable=self._var_patch_license_accepted,
             command=update_navigation,
+            style="Page.TCheckbutton",
         )
         agree_checkbox.grid(column=0, row=2, padx=self._grid_padx, pady=self._grid_pady)
 
@@ -941,7 +1152,10 @@ class GUI(object):
 
         update_navigation()
 
-        page = ttk.Frame(master=master)
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -951,19 +1165,31 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text='Click "Browse" and select the ORIGINAL Japanese game files\nprovided by SciLab Secrets.',
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
-        padding = ttk.Frame(master=grid, height=10)
+        padding = ttk.Frame(
+            master=grid,
+            height=10,
+            style="Page.TFrame",
+        )
         padding.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
 
-        jar_label = ttk.Label(master=grid, text="Original .JAR file:")
+        jar_label = ttk.Label(
+            master=grid,
+            text="Original .JAR file:",
+            style="Page.TLabel",
+        )
         jar_label.grid(column=0, row=2, padx=self._grid_padx, pady=0, sticky=tk.NSEW)
 
         browse_jar = self._browse_file(
@@ -974,7 +1200,11 @@ class GUI(object):
         )
         browse_jar.grid(column=0, row=3, padx=self._grid_padx, pady=self._grid_pady)
 
-        sp_label = ttk.Label(master=grid, text="Original .SP file:")
+        sp_label = ttk.Label(
+            master=grid,
+            text="Original .SP file:",
+            style="Page.TLabel",
+        )
         sp_label.grid(column=0, row=4, padx=self._grid_padx, pady=0, sticky=tk.NSEW)
 
         browse_sp = self._browse_file(
@@ -1036,7 +1266,10 @@ class GUI(object):
 
         update_navigation()
 
-        page = ttk.Frame(master=master)
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -1046,18 +1279,34 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text="Choose whether to start a new game or to migrate save data.",
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
-        save_group = ttk.Labelframe(master=grid, text="Save data options")
+        save_group_label = ttk.Label(
+            master,
+            text="Save data options",
+            style="Page.TLabel",
+        )
+        save_group = ttk.Labelframe(
+            master=grid,
+            labelwidget=save_group_label,
+            style="Page.TLabelframe",
+        )
 
-        radio_group = ttk.Frame(master=save_group)
+        radio_group = ttk.Frame(
+            master=save_group,
+            style="Page.TFrame",
+        )
 
         radio_new = ttk.Radiobutton(
             master=radio_group,
@@ -1065,6 +1314,7 @@ class GUI(object):
             variable=self._var_save_migrate_option,
             value=SaveMigrateOptions.NEW_GAME.value,
             command=update_browse,
+            style="Page.TRadiobutton",
         )
         radio_new.grid(
             column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
@@ -1075,6 +1325,7 @@ class GUI(object):
             variable=self._var_save_migrate_option,
             value=SaveMigrateOptions.MIGRATE_ORIGINAL.value,
             command=update_browse,
+            style="Page.TRadiobutton",
         )
         radio_orig.grid(
             column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
@@ -1085,6 +1336,7 @@ class GUI(object):
             variable=self._var_save_migrate_option,
             value=SaveMigrateOptions.MIGRATE_EXISTING.value,
             command=update_browse,
+            style="Page.TRadiobutton",
         )
         radio_prev.grid(
             column=0, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
@@ -1119,7 +1371,10 @@ class GUI(object):
 
         update_navigation()
 
-        page = ttk.Frame(master=master)
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -1129,12 +1384,16 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text="Proceeding to patch with the following settings.\nIs this correct?",
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
@@ -1157,7 +1416,7 @@ class GUI(object):
             self._prev_page = self._page_save_info
             self._prev_button.configure(state=tk.NORMAL)
 
-            self._next_button.configure(text="Apply Patch!")
+            self._next_button.configure(text="Next >")
             if self._var_out_dir_path and self._var_out_dir_path.get():
                 self._next_page = self._page_apply_patch
                 self._next_button.configure(state=tk.NORMAL)
@@ -1173,7 +1432,10 @@ class GUI(object):
 
         update_navigation()
 
-        page = ttk.Frame(master=master)
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -1183,19 +1445,31 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
-            text='Choose where to save the output files.\n\nThen, click "Apply Patch!"',
+            text='Choose where to save the output files.\n\nThen, click "Next" to apply the patch.',
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
-        padding = ttk.Frame(master=grid, height=10)
+        padding = ttk.Frame(
+            master=grid,
+            height=10,
+            style="Page.TFrame",
+        )
         padding.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
 
-        jar_label = ttk.Label(master=grid, text="Output folder:")
+        jar_label = ttk.Label(
+            master=grid,
+            text="Output folder:",
+            style="Page.TLabel",
+        )
         jar_label.grid(column=0, row=2, padx=self._grid_padx, pady=0, sticky=tk.NSEW)
 
         browse_dir = self._browse_dir(
@@ -1209,15 +1483,22 @@ class GUI(object):
 
     def _page_apply_patch(self, master: tk.Widget) -> tk.Widget:
         def update_navigation():
-            self._prev_button.configure(text="")
+            self._prev_button.configure(text="< Back")
             self._prev_button.configure(state=tk.DISABLED)
 
-            self._next_button.configure(text="")
+            self._next_button.configure(text="Next >")
             self._next_button.configure(state=tk.DISABLED)
+
+            self._can_exit = False
 
         update_navigation()
 
-        page = ttk.Frame(master=master)
+        self._var_progress.set(0)
+
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -1227,24 +1508,29 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text="Applying patch...",
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
-        progress_bar = ttk.Progressbar(
+        self._progress_bar = ttk.Progressbar(
             master=grid,
-            mode="indeterminate",
             length=300,
+            variable=self._var_progress,
+            style="Page.Horizontal.TProgressbar",
         )
-        progress_bar.grid(
+        self._progress_bar.grid(
             column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.EW
         )
-        progress_bar.start(10)
+        # self._progress_bar.start(10)
 
         grid.grid(column=1, row=1)
 
@@ -1255,16 +1541,21 @@ class GUI(object):
 
     def _page_success(self, master: tk.Widget) -> tk.Widget:
         def update_navigation():
-            self._prev_button.configure(text="")
+            self._prev_button.configure(text="< Back")
             self._prev_button.configure(state=tk.DISABLED)
 
             self._next_button.configure(text="Exit")
             self._next_button.configure(state=tk.NORMAL)
-            self._next_button.configure(command=lambda: self._window.destroy())
+            self._next_button.configure(command=lambda: sys.exit())
+
+            self._can_exit = True
 
         update_navigation()
 
-        page = ttk.Frame(master=master)
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -1274,12 +1565,16 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text='Patch applied successfully!\n\nClick "Exit" to close this window.',
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
@@ -1289,12 +1584,14 @@ class GUI(object):
 
     def _page_failed(self, master: tk.Widget) -> tk.Widget:
         def update_navigation():
-            self._prev_button.configure(text="")
+            self._prev_button.configure(text="< Back")
             self._prev_button.configure(state=tk.DISABLED)
 
             self._next_button.configure(text="Exit")
             self._next_button.configure(state=tk.NORMAL)
-            self._next_button.configure(command=lambda: self._window.destroy())
+            self._next_button.configure(command=lambda: sys.exit())
+
+            self._can_exit = True
 
         def copy_error():
             nonlocal copy_button_id
@@ -1315,7 +1612,10 @@ class GUI(object):
 
         print(self._patcher_error)
 
-        page = ttk.Frame(master=master)
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
 
         page.columnconfigure(0, weight=1)
         page.columnconfigure(1, weight=0)
@@ -1325,18 +1625,22 @@ class GUI(object):
         page.rowconfigure(1, weight=0)
         page.rowconfigure(2, weight=1)
 
-        grid = ttk.Frame(master=page)
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
 
         step_label = ttk.Label(
             master=grid,
             text='Failed to apply patch!\n\nClick "Exit" to close this window.',
             justify=tk.CENTER,
+            style="Page.TLabel",
         )
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
-        error_text = st.ScrolledText(master=grid, width=50, height=10, wrap="word")
+        error_text = st.ScrolledText(master=grid, width=50, height=14, wrap="word")
         error_text.insert(tk.INSERT, self._patcher_error)
-        error_text.configure(cursor="arrow", font=("helvetica 9"))
+        error_text.configure(cursor="arrow", font=("courier 8"))
         error_text.yview("end")
         GUI._make_entry_readonly(error_text)
         error_text.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
@@ -1358,10 +1662,16 @@ class GUI(object):
             case Game.LON:
                 app_name = "LoN"
 
+        def on_progress(progress: int, max: int, status: str):
+            if self._progress_bar:
+                self._progress_bar.configure(maximum=max)
+                self._var_progress.set(progress)
+
         patcher = Patcher(patch_zip=self._patch_zip)
         results = patcher.patch(
             in_jar=self._in_jar,
             in_sp=self._in_sp,
+            on_progress=on_progress,
         )
         jar = results.jar
         jam = results.jam
@@ -1374,7 +1684,7 @@ class GUI(object):
                 sp = sp
             case SaveMigrateOptions.MIGRATE_EXISTING.value:
                 sp = migrate_save(sp, self._in_save, self._patch_game)
-        
+
         sp = rebuild_cache(jar, sp, self._patch_game)
 
         out_dir = Path(self._var_out_dir_path.get())
@@ -1406,29 +1716,52 @@ class GUI(object):
 
     def show(self):
         self._window: tk.Tk = tk.Tk()
-        self._window.geometry("400x400")
+        self._window.geometry(f"{self._window_width}x{self._window_height}")
         self._window.title(self._title)
         self._window.resizable(False, False)
         style = ttk.Style(self._window)
         style.configure(
             "File.TEntry",
             padding=(5, 5),
+            background="white",
         )
         style.configure(
             "Browse.TButton",
             padding=(5, 5),
+            background="white",
         )
         style.configure(
             "Copy.TButton",
             padding=(5, 5),
         )
         style.configure(
+            "Page.TFrame",
+            background="white",
+        )
+        style.configure(
+            "Page.TLabel",
+            background="white",
+        )
+        style.configure(
             "Page.TLabelframe",
-            padding=(20, 20),
+            background="white",
+        )
+        style.configure(
+            "Page.TCheckbutton",
+            background="white",
+        )
+        style.configure(
+            "Page.TRadiobutton",
+            background="white",
+        )
+        style.configure(
+            "Page.Horizontal.TProgressbar",
+            background="white",
         )
         style.configure(
             "Navi.TButton",
             padding=(10, 10),
+            background="#282937",
         )
         style.configure(
             "Window.TFrame",
@@ -1445,11 +1778,78 @@ class GUI(object):
         )
         style.configure(
             "Url.TLabel",
+            background="white",
             foreground="blue",
         )
         style.configure(
             "Green.TFrame",
             background="green",
+        )
+
+        bg_tw = math.ceil(self._window_width / images.BACKGROUND.width)
+        bg_th = math.ceil(self._window_height / images.BACKGROUND.height)
+        bg_w = bg_tw * images.BACKGROUND.width
+        bg_h = bg_th * images.BACKGROUND.height
+
+        page_top_w = self._page_width
+        page_top_h = self._page_top_height
+        page_bottom_w = self._page_width
+        page_bottom_h = self._page_bottom_height
+
+        if not self._img_icon:
+            img = images.ICON
+            img = img.resize((32, 32), self._resampling)
+            self._img_icon = ImageTk.PhotoImage(img)
+        if not self._img_bg:
+            # Create tiled background
+            img = Image.new("RGB", (bg_w, bg_h))
+            for j in range(bg_th):
+                for i in range(bg_tw):
+                    img.paste(
+                        images.BACKGROUND,
+                        (i * images.BACKGROUND.width, j * images.BACKGROUND.height),
+                    )
+            draw = ImageDraw.Draw(img, "RGBA")
+            # Draw drop shadow for header and navigation
+            draw.rectangle(
+                (
+                    0,
+                    0,
+                    bg_w,
+                    self._header_height + self._shadow_height,
+                ),
+                fill=(0, 0, 0, 64),
+            )
+            draw.rectangle(
+                (
+                    0,
+                    self._window_height - self._navi_height - self._shadow_height,
+                    bg_w,
+                    self._window_height,
+                ),
+                fill=(0, 0, 0, 64),
+            )
+            self._img_bg = ImageTk.PhotoImage(img)
+        if not self._img_page_top:
+            img = images.PAGE_TOP
+            img.resize((page_top_w, page_top_h), self._resampling)
+            self._img_page_top = ImageTk.PhotoImage(img)
+        if not self._img_page_bottom:
+            img = Image.new("RGB", (page_top_w, page_top_h), color="#e0e0e0")
+            self._img_page_bottom = ImageTk.PhotoImage(img)
+
+        self._window.wm_iconphoto(True, self._img_icon)
+
+        self._bg = tk.Canvas(
+            master=self._window,
+            width=self._window_width,
+            height=self._window_height,
+            highlightthickness=0,
+        )
+        self._bg.create_image(
+            (0, 0),
+            anchor=tk.NW,
+            image=self._img_bg,
         )
 
         self._var_patch_path: tk.StringVar = tk.StringVar()
@@ -1468,18 +1868,55 @@ class GUI(object):
         )
         self._var_in_save_path: tk.StringVar = tk.StringVar()
         self._var_out_dir_path: tk.StringVar = tk.StringVar()
+        self._var_progress: tk.IntVar = tk.IntVar()
 
-        self._window.columnconfigure(0, weight=1)
         self._window.rowconfigure(0, weight=0)
-        self._window.rowconfigure(1, weight=1)
+        self._window.rowconfigure(1, weight=0, minsize=self._page_marginy)
         self._window.rowconfigure(2, weight=0)
+        self._window.rowconfigure(3, weight=1)
+        self._window.rowconfigure(4, weight=0)
+        self._window.rowconfigure(5, weight=0, minsize=self._page_marginy)
+        self._window.rowconfigure(6, weight=0)
+        self._window.columnconfigure(0, weight=1, minsize=self._page_marginx)
+        self._window.columnconfigure(1, weight=0, minsize=self._page_width)
+        self._window.columnconfigure(2, weight=1, minsize=self._page_marginx)
 
         self._head: tk.Widget = self._header(self._window)
         self._navi: tk.Widget = self._navigation(self._window)
 
-        self._head.grid(column=0, row=0, sticky=tk.NSEW)
-        self._navi.grid(column=0, row=2, sticky=tk.NSEW)
+        page_top = tk.Canvas(
+            master=self._window,
+            width=page_top_w,
+            height=page_top_h,
+            highlightthickness=0,
+        )
+        page_top.create_image((0, 0), anchor=tk.NW, image=self._img_page_top)
+        page_top.grid(column=1, row=2, sticky=tk.NSEW)
+        page_bottom = tk.Canvas(
+            master=self._window,
+            width=page_bottom_w,
+            height=page_bottom_h,
+            highlightthickness=0,
+        )
+        page_bottom.create_image((0, 0), anchor=tk.NW, image=self._img_page_bottom)
+        page_bottom.grid(column=1, row=4, sticky=tk.NSEW)
+
+        self._bg.place(relx=0, rely=0, anchor=tk.NW)
+
+        self._head.grid(column=0, row=0, columnspan=3, sticky=tk.NSEW)
+        self._head.grid_propagate(False)
+        self._navi.grid(column=0, row=6, columnspan=3, sticky=tk.NSEW)
+        self._navi.grid_propagate(False)
 
         self._open_page(self._page_select_patch)
+
+        def on_close():
+            if self._can_exit or mb.askyesno(
+                title=self._title,
+                message="Patching in progress.\nAre you sure you want to abort?",
+            ):
+                sys.exit()
+
+        self._window.protocol("WM_DELETE_WINDOW", on_close)
 
         self._window.mainloop()

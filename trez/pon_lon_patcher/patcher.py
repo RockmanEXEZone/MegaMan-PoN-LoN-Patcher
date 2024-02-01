@@ -6,7 +6,7 @@ import zipfile
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from zipfile import ZipFile
 
 from .enums import Game
@@ -39,8 +39,17 @@ class Patcher:
             case _:
                 raise Exception(f"Game {game_name} not supported")
 
-    def patch(self, in_jar: ZipFile, in_sp: bytes) -> (bytes, bytes, bytes):
+    def patch(
+        self,
+        in_jar: ZipFile,
+        in_sp: bytes,
+        on_progress: Callable[[int, int, str], None] | None = None,
+    ) -> (bytes, bytes, bytes):
         out_jar_io = BytesIO()
+        patch_count = len(self._manifest["patch"])
+
+        if on_progress:
+            on_progress(0, patch_count, "Applying patch...")
 
         # Get jam file
         jam_names = [
@@ -68,7 +77,11 @@ class Patcher:
             compresslevel=9,
         ) as out_jar:
             patch: dict[str, Any]
+            progress = 0
             for patch in self._manifest["patch"]:
+                if on_progress:
+                    progress += 1
+                    on_progress(progress, patch_count, f"Patching {patch['file']}...")
                 print(patch)
 
                 # Get action (or "none")
