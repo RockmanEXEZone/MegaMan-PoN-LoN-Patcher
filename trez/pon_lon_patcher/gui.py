@@ -1733,7 +1733,8 @@ class GUI(object):
                 self._open_page(self._page_failed)
 
     def show(self):
-        self._window: tk.Tk = tk.Tk()
+        # Set baseName as workaround for https://github.com/indygreg/PyOxidizer/issues/307
+        self._window: tk.Tk = tk.Tk(baseName="__main__")
         self._window.geometry(f"{self._window_width}x{self._window_height}")
         self._window.title(self._title)
         self._window.resizable(False, False)
