@@ -119,6 +119,7 @@ class GUI(object):
             return "break"
 
         # entry_browse.bind("<1>", lambda e: "break")
+        entry.bind("<Control-a>", lambda e: None)
         entry.bind("<Control-c>", lambda e: None)
         entry.bind("<Shift-Tab>", focus_prev)
         entry.bind("<Tab>", focus_next)
@@ -1006,10 +1007,16 @@ class GUI(object):
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
         license_text = st.ScrolledText(master=grid, width=50, height=14, wrap="word")
-        license_text.insert(tk.INSERT, self._patch_zip.read("license.txt").decode())
         license_text.configure(cursor="arrow", font=("helvetica 9"))
         GUI._make_entry_readonly(license_text)
         license_text.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        # Workaround for incorrect scrollbar size
+        def insert_text(e):
+            license_text.insert(tk.INSERT, self._patch_zip.read("license.txt").decode())
+            license_text.unbind("<Expose>")
+
+        license_text.bind("<Expose>", insert_text)
 
         agree_checkbox = ttk.Checkbutton(
             master=grid,
@@ -1644,11 +1651,17 @@ class GUI(object):
         step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
 
         error_text = st.ScrolledText(master=grid, width=50, height=14, wrap="word")
-        error_text.insert(tk.INSERT, self._patcher_error)
         error_text.configure(cursor="arrow", font=("courier 8"))
-        error_text.yview("end")
         GUI._make_entry_readonly(error_text)
         error_text.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        # Workaround for incorrect scrollbar size
+        def insert_text(e):
+            error_text.insert(tk.INSERT, self._patcher_error)
+            error_text.yview("end")
+            error_text.unbind("<Expose>")
+
+        error_text.bind("<Expose>", insert_text)
 
         copy_button = ttk.Button(
             master=grid, text="Copy error", style="Copy.TButton", command=copy_error
