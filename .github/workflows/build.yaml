@@ -1,0 +1,34 @@
+name: build
+on:
+  push:
+    paths-ignore:
+      - "*.md"
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths-ignore:
+      - "*.md"
+
+jobs:
+  build:
+    if: github.event.pull_request.draft == false
+    name: build-${{matrix.os}}
+    runs-on: ${{matrix.os}}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+      - name: Build
+        run: pyoxidizer build install --release
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: build-${{matrix.os}}
+          path: build/
