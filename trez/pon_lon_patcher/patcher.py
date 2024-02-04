@@ -1,13 +1,14 @@
 import bsdiff4
 import crc
 import struct
+import sys
 import toml
 import zipfile
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from .enums import Game
 
@@ -143,7 +144,10 @@ class Patcher:
                         for i in range(1, len(parts)):
                             dir = "/".join(parts[:i])
                             if dir not in dirs:
-                                out_jar.mkdir(dir)
+                                if sys.version_info >= (3, 11):
+                                    out_jar.mkdir(dir)
+                                else:
+                                    out_jar.writestr(dir + "/", b"")
                                 dirs.add(dir)
                         out_jar.writestr(file_name, file_out)
                     case "sp":

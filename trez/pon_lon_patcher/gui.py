@@ -16,8 +16,13 @@ from io import BytesIO
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageTk
 from semver import Version
-from typing import Callable, Self
+from typing import Callable
 from zipfile import ZipFile
+
+if sys.version_info >= (3, 11):
+    from typing import Self
+else:
+    from typing_extensions import Self
 
 from . import images
 from .enums import *
