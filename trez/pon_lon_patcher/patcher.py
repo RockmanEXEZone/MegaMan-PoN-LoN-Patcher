@@ -45,7 +45,7 @@ class Patcher:
         in_jar: ZipFile,
         in_sp: bytes,
         on_progress: Callable[[int, int, str], None] | None = None,
-    ) -> (bytes, bytes, bytes):
+    ) -> tuple[bytes, bytes, bytes]:
         out_jar_io = BytesIO()
         patch_count = len(self._manifest["patch"])
 

@@ -73,6 +73,8 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
     dat_scenario_e_size_idx = 42 if pon else 68
     dat_scenario_s_0_size_idx = 43 if pon else 69
     dat_cache_addr_idx = 48 if pon else 48
+    dat_rank_year_idx = 55 if pon else None
+    dat_rank_month_idx = 56 if pon else None
     dat_scenario_m_0_size_idx = None if pon else 75
     dat_scenario_m_count = None if pon else 5
     dat_scenario_s_count = 5 if pon else 6
@@ -111,6 +113,11 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
         sp_io.write(bytes(4 * dat_scenario_s_count))
         sp_io.seek(_SP_HDR_SIZE + dat_cache_addr_idx * 0x4)
         sp_io.write(bytes(4))
+        if pon:
+            sp_io.seek(_SP_HDR_SIZE + dat_rank_year_idx * 0x4)
+            sp_io.write(bytes(4))
+            sp_io.seek(_SP_HDR_SIZE + dat_rank_month_idx * 0x4)
+            sp_io.write(bytes(4))
         if lon:
             sp_io.seek(_SP_HDR_SIZE + dat_scenario_m_0_size_idx * 0x4)
             sp_io.write(bytes(4 * dat_scenario_m_count))
