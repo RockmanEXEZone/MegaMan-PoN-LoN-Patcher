@@ -1,5 +1,4 @@
 import bsdiff4
-import crc
 import struct
 import sys
 import toml
@@ -8,7 +7,9 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable
-from zipfile import ZipFile, ZipInfo
+from zipfile import ZipFile
+
+from fastcrc import crc32
 
 from .enums import Game
 
@@ -22,7 +23,6 @@ class PatchResults:
 
 class Patcher:
     _SP_HDR_SIZE = 0x40
-    _CRC32 = crc.Calculator(crc.Crc32.CRC32, optimized=True)
 
     def __init__(self, patch_zip: ZipFile):
         self._patch_zip: ZipFile = patch_zip
@@ -104,10 +104,7 @@ class Patcher:
 
                 # Check CRC
                 if "crc_in" in patch:
-                    if Patcher._CRC32.verify(file_in, int(patch["crc_in"])):
-                        print("crc_in ok")
-                    else:
-                        print("crc_in fail")
+                    if crc32.iso_hdlc(file_in) != int(patch["crc_in"]):
                         raise Exception(f"crc_in fail for {file_full}")
 
                 # Perform action
@@ -128,10 +125,7 @@ class Patcher:
 
                 # Check output CRC
                 if "crc_out" in patch:
-                    if Patcher._CRC32.verify(file_out, int(patch["crc_out"])):
-                        print("crc_out ok")
-                    else:
-                        print("crc_out fail")
+                    if crc32.iso_hdlc(file_out) != int(patch["crc_out"]):
                         raise Exception(f"crc_out fail for {file_full}")
 
                 # Write output file
