@@ -186,6 +186,13 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
                 if x < 100:
                     sp_io.seek(_SP_HDR_SIZE + m_addr + 836 + x * 48 + 44)
                     sp_io.write(m[i * 8 + 4 : i * 8 + 4 + 4])
+            for i in range(4):
+                x = m[64 + i * 12 + 3]
+                if x < 100:
+                    sp.seek(_SP_HDR_SIZE + m_addr + x * 36 + 12)
+                    sp.write(m[64 + i * 12 + 4 : 64 + i * 12 + 8])
+                    sp.seek(_SP_HDR_SIZE + m_addr + x * 36 + 28)
+                    sp.write(m[64 + i * 12 + 8 : 64 + i * 12 + 12])
         if lon and quest_num_cached != 0:
             m = jar_zip.read(f"data/quest/{quest_num_cached}/m.dat")
             quest_m_addr = cache_addr + quest_m_offset
