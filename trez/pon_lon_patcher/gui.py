@@ -1062,7 +1062,13 @@ class GUI(object):
                         and sp_path.parent.stem == "sp"
                         and jar_path.parent.parent == sp_path.parent.parent
                     ):
-                        # Should be OK
+                        # Correct DoJa folder structure, should be OK
+                        return
+                    if jar_path.parent.name == sp_path.parent.name:
+                        # Same folder, maybe OK
+                        return
+                    if jar_path.stem == sp_path.stem:
+                        # Same filename without extension, probably ok???
                         return
                 except:
                     pass
@@ -1118,25 +1124,28 @@ class GUI(object):
             if not validate_jar(jar_path, jar_bytes, show_message=True):
                 return False
             if not self._var_in_sp_path.get():
-                try:
-                    sp_path = jar_path.parent.parent / "sp" / f"{jar_path.stem}.sp"
-                    sp_path.resolve()
-                    sp_bytes = sp_path.read_bytes()
-                    print("auto loading sp")
-                    if validate_sp(sp_path, sp_bytes):
-                        mb.showinfo(
-                            title=self._title,
-                            message="Automatically found matching .SP file!",
-                            parent=self._window,
-                        )
-                    else:
-                        mb.showwarning(
-                            title=self._title,
-                            message=f"Found a matching .SP file, but it is not for {self._patch_game.value}!\nYou may have selected the wrong .JAR file.",
-                            parent=self._window,
-                        )
-                except:
-                    pass
+                for sp_path in [
+                    jar_path.parent.parent / "sp" / f"{jar_path.stem}.sp",
+                    jar_path.parent / f"{jar_path.stem}.sp",
+                ]:
+                    try:
+                        sp_path.resolve()
+                        sp_bytes = sp_path.read_bytes()
+                        print("auto loading sp")
+                        if validate_sp(sp_path, sp_bytes):
+                            mb.showinfo(
+                                title=self._title,
+                                message="Automatically found matching .SP file!",
+                                parent=self._window,
+                            )
+                        else:
+                            mb.showwarning(
+                                title=self._title,
+                                message=f"Found a matching .SP file, but it is not for {self._patch_game.value}!\nYou may have selected the wrong .JAR file.",
+                                parent=self._window,
+                            )
+                    except:
+                        pass
             update_navigation()
             check_matching_jar_sp()
             return True
@@ -1145,19 +1154,22 @@ class GUI(object):
             if not validate_sp(sp_path, sp_bytes, show_message=True):
                 return False
             if not self._var_in_jar_path.get():
-                try:
-                    jar_path = sp_path.parent.parent / "bin" / f"{sp_path.stem}.jar"
-                    jar_path.resolve()
-                    jar_bytes = jar_path.read_bytes()
-                    print("auto loading jar")
-                    if validate_jar(jar_path, jar_bytes):
-                        mb.showinfo(
-                            title=self._title,
-                            message="Automatically found matching .JAR file!",
-                            parent=self._window,
-                        )
-                except:
-                    pass
+                for jar_path in [
+                    sp_path.parent.parent / "bin" / f"{sp_path.stem}.jar",
+                    sp_path.parent / f"{sp_path.stem}.jar",
+                ]:
+                    try:
+                        jar_path.resolve()
+                        jar_bytes = jar_path.read_bytes()
+                        print("auto loading jar")
+                        if validate_jar(jar_path, jar_bytes):
+                            mb.showinfo(
+                                title=self._title,
+                                message="Automatically found matching .JAR file!",
+                                parent=self._window,
+                            )
+                    except:
+                        pass
             update_navigation()
             check_matching_jar_sp()
             return True
