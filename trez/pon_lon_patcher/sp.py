@@ -80,6 +80,7 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
     dat_scenario_s_count = 5 if pon else 6
     save_scenario_num_idx = 355 if pon else 444
     save_quest_num_idx = 360 if pon else 449
+    save_stars_num_idx = 394 if pon else 483
     save_qflag_idx = 423 if pon else 515
 
     sp_io = BytesIO(sp)
@@ -137,6 +138,8 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
         (scenario_num,) = struct.unpack(">I", sp_io.read(4))
         sp_io.seek(_SP_HDR_SIZE + save_offset + save_quest_num_idx * 4)
         (quest_num_active,) = struct.unpack(">I", sp_io.read(4))
+        sp.seek(_SP_HDR_SIZE + save_offset + save_stars_num_idx * 4)
+        (stars,) = struct.unpack(">I", sp.read(4))
         sp_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
         (quest_num_cached,) = struct.unpack(">I", sp_io.read(4))
         sp_io.seek(_SP_HDR_SIZE + save_offset + save_qflag_idx * 4)
@@ -146,6 +149,11 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
         print(
             f"Caching scenario {scenario_num}, quest {quest_num_cached} cached, quest {quest_num_active} active"
         )
+
+        # Check for postgame quests
+        quest_scenario_num = scenario_num
+        if (stars & 0xF) != 0:
+            quest_scenario_num += 1
 
         # Cache m.dat
         m_addr = cache_addr + m_offset
@@ -236,9 +244,9 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
         available_quests = []
         print(f"quest flags: {quest_flags}")
         for quest in quests:
-            if scenario_num < quest.scenario_num:
+            if quest_scenario_num < quest.scenario_num:
                 print(
-                    f"quest {quest.quest_num}: skip min chapter {quest.scenario_num}, current chapter {scenario_num}"
+                    f"quest {quest.quest_num}: skip min chapter {quest.scenario_num}, current chapter {quest_scenario_num}"
                 )
             elif (
                 (
