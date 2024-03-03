@@ -227,17 +227,36 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
 
         # Generate quests list
         available_quests = []
+        print(f"quest flags: {quest_flags}")
         for quest in quests:
-            if (
-                scenario_num >= quest.scenario_num
-                and quest_flags[(quest.quest_num - 1) // 8]
-                >> (7 - (quest.quest_num - 1) % 8)
+            if scenario_num < quest.scenario_num:
+                print(
+                    f"quest {quest.quest_num}: skip min chapter {quest.scenario_num}, current chapter {scenario_num}"
+                )
+            elif (
+                (
+                    quest_flags[(quest.quest_num - 1) // 8]
+                    >> (7 - (quest.quest_num - 1) % 8)
+                )
+                & 1
+            ) != 0:
+                print(f"quest {quest.quest_num}: skip already cleared")
+            elif (
+                quest.prereq != 0
+                and (
+                    (
+                        quest_flags[(quest.prereq - 1) // 8]
+                        >> (7 - (quest.prereq - 1) % 8)
+                    )
+                    & 1
+                )
                 == 0
-            ) and (
-                quest.prereq == 0
-                or quest_flags[(quest.prereq - 1) // 8] >> (7 - (quest.prereq - 1) % 8)
-                != 0
             ):
+                print(
+                    f"quest {quest.quest_num}: skip prereq quest {quest.prereq} not cleared"
+                )
+            else:
+                print(f"quest {quest.quest_num}: ok")
                 available_quests.append(quest.quest_num)
         available_quests = available_quests[:quest_all_count]
         quest_text = jar_zip.read(f"data/quest/quest.dat")
