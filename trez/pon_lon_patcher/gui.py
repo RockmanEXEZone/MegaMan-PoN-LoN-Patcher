@@ -1552,13 +1552,23 @@ class GUI(object):
         return page
 
     def _page_success(self, master: tk.Widget) -> tk.Widget:
+        def exit():
+            # Try to open output directory in File Explorer
+            if os.name == "nt":
+                try:
+                    os.startfile(Path(self._var_out_dir_path.get()) / "bin")
+                except:
+                    # oh well
+                    pass
+            sys.exit()
+
         def update_navigation():
             self._prev_button.configure(text="< Back")
             self._prev_button.configure(state=tk.DISABLED)
 
             self._next_button.configure(text="Exit")
             self._next_button.configure(state=tk.NORMAL)
-            self._next_button.configure(command=lambda: sys.exit())
+            self._next_button.configure(command=exit)
 
             self._can_exit = True
 
