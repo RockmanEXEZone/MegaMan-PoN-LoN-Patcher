@@ -138,8 +138,8 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
         (scenario_num,) = struct.unpack(">I", sp_io.read(4))
         sp_io.seek(_SP_HDR_SIZE + save_offset + save_quest_num_idx * 4)
         (quest_num_active,) = struct.unpack(">I", sp_io.read(4))
-        sp.seek(_SP_HDR_SIZE + save_offset + save_stars_num_idx * 4)
-        (stars,) = struct.unpack(">I", sp.read(4))
+        sp_io.seek(_SP_HDR_SIZE + save_offset + save_stars_num_idx * 4)
+        (stars,) = struct.unpack(">I", sp_io.read(4))
         sp_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
         (quest_num_cached,) = struct.unpack(">I", sp_io.read(4))
         sp_io.seek(_SP_HDR_SIZE + save_offset + save_qflag_idx * 4)
@@ -197,10 +197,10 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
             for i in range(4):
                 x = m[64 + i * 12 + 3]
                 if x < 100:
-                    sp.seek(_SP_HDR_SIZE + m_addr + x * 36 + 12)
-                    sp.write(m[64 + i * 12 + 4 : 64 + i * 12 + 8])
-                    sp.seek(_SP_HDR_SIZE + m_addr + x * 36 + 28)
-                    sp.write(m[64 + i * 12 + 8 : 64 + i * 12 + 12])
+                    sp_io.seek(_SP_HDR_SIZE + m_addr + x * 36 + 12)
+                    sp_io.write(m[64 + i * 12 + 4 : 64 + i * 12 + 8])
+                    sp_io.seek(_SP_HDR_SIZE + m_addr + x * 36 + 28)
+                    sp_io.write(m[64 + i * 12 + 8 : 64 + i * 12 + 12])
         if lon and quest_num_cached != 0:
             m = jar_zip.read(f"data/quest/{quest_num_cached}/m.dat")
             quest_m_addr = cache_addr + quest_m_offset
