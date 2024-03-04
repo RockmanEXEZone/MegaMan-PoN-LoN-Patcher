@@ -17,11 +17,48 @@ def init_save(sp: bytes, game: Game) -> bytes:
     save_offset = 300 if pon else 400
     save_length = 3096
     user_id_idx = 20 if pon else None
+    dat_quest_no_idx = 38 if pon else 64
+    dat_register_error_idx = 50 if pon else 50
+    dat_rank_dl_year = 51 if pon else None
+    dat_rank_dl_month = 52 if pon else None
+    dat_audio_volume_idx = 53 if pon else 53
+    dat_rank_score = 54 if pon else None
+    dat_rank_year = 55 if pon else None
+    dat_rank_month = 56 if pon else None
+    dat_rank_rank = 57 if pon else None
+    dat_star_clear = 58 if pon else 58
+    dat_star_standard = 59 if pon else 58
+    dat_star_mega = 60 if pon else 60
+    dat_star_giga = 61 if pon else 61
+    dat_star_pa = 62 if pon else 62
+    dat_star_quest = 63 if pon else 63
 
     sp_io = BytesIO(sp)
     sp_io.seek(_SP_HDR_SIZE + save_offset)
     for _ in range(save_length):
         sp_io.write(b"\x00")
+
+    # Erase cached variables
+    for dat_idx in [
+        dat_quest_no_idx,
+        dat_register_error_idx,
+        dat_rank_dl_year,
+        dat_rank_dl_month,
+        dat_audio_volume_idx,
+        dat_rank_score,
+        dat_rank_year,
+        dat_rank_month,
+        dat_rank_rank,
+        dat_star_clear,
+        dat_star_standard,
+        dat_star_mega,
+        dat_star_giga,
+        dat_star_pa,
+        dat_star_quest,
+    ]:
+        if dat_idx is not None:
+            sp_io.seek(_SP_HDR_SIZE + dat_idx * 0x4)
+            sp_io.write(bytes(4))
 
     # Set user ID
     if user_id_idx is not None:
@@ -40,12 +77,46 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
 
     save_offset = 300 if pon else 400
     save_length = 3096
+    dat_quest_no_idx = 38 if pon else 64
+    dat_register_error_idx = 50 if pon else 50
+    dat_audio_volume_idx = 53 if pon else 53
+    dat_rank_score = 54 if pon else None
+    dat_rank_rank = 57 if pon else None
+    dat_star_clear = 58 if pon else 58
+    dat_star_standard = 59 if pon else 58
+    dat_star_mega = 60 if pon else 60
+    dat_star_giga = 61 if pon else 61
+    dat_star_pa = 62 if pon else 62
+    dat_star_quest = 63 if pon else 63
 
-    return (
-        sp[: _SP_HDR_SIZE + save_offset]
-        + save[_SP_HDR_SIZE + save_offset : _SP_HDR_SIZE + save_offset + save_length]
-        + sp[_SP_HDR_SIZE + save_offset + save_length :]
-    )
+    sp_io = BytesIO(sp)
+    save_io = BytesIO(save)
+
+    # Migrate base save
+    save_io.seek(_SP_HDR_SIZE + save_offset)
+    sp_io.seek(_SP_HDR_SIZE + save_offset)
+    sp_io.write(save_io.read(save_length))
+
+    # Migrate cached variables
+    for dat_idx in [
+        dat_quest_no_idx,
+        dat_register_error_idx,
+        dat_audio_volume_idx,
+        dat_rank_score,
+        dat_rank_rank,
+        dat_star_clear,
+        dat_star_standard,
+        dat_star_mega,
+        dat_star_giga,
+        dat_star_pa,
+        dat_star_quest,
+    ]:
+        if dat_idx is not None:
+            save_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
+            sp_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
+            sp_io.write(save_io.read(4))
+
+    return sp_io.getvalue()
 
 
 def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
@@ -68,11 +139,13 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
     quest_m_offset = None if pon else 41460
     dat_net_data_idx = 0 if pon else 0
     dat_quest_no_idx = 38 if pon else 64
+    dat_write_state_idx = 39 if pon else 65
     dat_quest_e_size_idx = 40 if pon else 66
     dat_quest_s_size_idx = 41 if pon else 67
     dat_scenario_e_size_idx = 42 if pon else 68
     dat_scenario_s_0_size_idx = 43 if pon else 69
     dat_cache_addr_idx = 48 if pon else 48
+    dat_cache_ok_idx = 49 if pon else 49
     dat_rank_year_idx = 55 if pon else None
     dat_rank_month_idx = 56 if pon else None
     dat_scenario_m_0_size_idx = None if pon else 75
@@ -104,6 +177,8 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
         # Erase cache variables
         sp_io.seek(_SP_HDR_SIZE + dat_net_data_idx * 0x4)
         sp_io.write(bytes(4 * dat_file_count))
+        sp_io.seek(_SP_HDR_SIZE + dat_write_state_idx * 0x4)
+        sp_io.write(bytes(4))
         sp_io.seek(_SP_HDR_SIZE + dat_quest_e_size_idx * 0x4)
         sp_io.write(bytes(4))
         sp_io.seek(_SP_HDR_SIZE + dat_quest_s_size_idx * 0x4)
@@ -154,6 +229,10 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
         quest_scenario_num = scenario_num
         if (stars & 0xF) != 0:
             quest_scenario_num += 1
+
+        # Safety check, should never happen...
+        if quest_num_cached == 0 and quest_num_active != 0:
+            quest_num_cached = quest_num_active
 
         # Cache m.dat
         m_addr = cache_addr + m_offset
@@ -299,5 +378,7 @@ def rebuild_cache(jar: bytes, sp: bytes, game: Game) -> bytes:
                 sp_io.write(struct.pack(">I", scenario_m_sizes[i]))
         sp_io.seek(_SP_HDR_SIZE + dat_cache_addr_idx * 0x4)
         sp_io.write(struct.pack(">I", cache_addr))
+        sp_io.seek(_SP_HDR_SIZE + dat_cache_ok_idx * 0x4)
+        sp_io.write(struct.pack(">I", 1))
 
         return sp_io.getvalue()
