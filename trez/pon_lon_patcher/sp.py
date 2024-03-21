@@ -33,6 +33,8 @@ def init_save(sp: bytes, game: Game) -> bytes:
     dat_star_pa = 62 if pon else 62
     dat_star_quest = 63 if pon else 63
 
+    default_audio_volume = 1 if pon else 2
+
     sp_io = BytesIO(sp)
     sp_io.seek(_SP_HDR_SIZE + save_offset)
     for _ in range(save_length):
@@ -44,7 +46,6 @@ def init_save(sp: bytes, game: Game) -> bytes:
         dat_register_error_idx,
         dat_rank_dl_year,
         dat_rank_dl_month,
-        dat_audio_volume_idx,
         dat_rank_score,
         dat_rank_year,
         dat_rank_month,
@@ -59,6 +60,10 @@ def init_save(sp: bytes, game: Game) -> bytes:
         if dat_idx is not None:
             sp_io.seek(_SP_HDR_SIZE + dat_idx * 0x4)
             sp_io.write(bytes(4))
+
+    # Set default audio volume
+    sp_io.seek(_SP_HDR_SIZE + dat_audio_volume_idx * 0x4)
+    sp_io.write(struct.pack(">i", default_audio_volume))
 
     # Set user ID
     if user_id_idx is not None:

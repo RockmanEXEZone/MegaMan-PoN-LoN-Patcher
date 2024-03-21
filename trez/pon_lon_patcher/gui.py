@@ -518,8 +518,7 @@ class GUI(object):
                     return False
 
                 for x in Game:
-                    # TODO Add LoN support
-                    if x.value == manifest["game"] and x.value == Game.PON.value:
+                    if x.value == manifest["game"]:
                         patch_game = x
                         break
                 else:
@@ -720,21 +719,56 @@ class GUI(object):
                     if chapter_flag >= 0:
                         if menu == 3:
                             # Cyberworld
-                            val_location += (
-                                f"  \u2013  {PON_CYBERWORLD_MAPS[cyberworld_no]}"
+                            map_name = (
+                                PON_CYBERWORLD_MAPS[cyberworld_no]
+                                if cyberworld_no < len(PON_CYBERWORLD_MAPS)
+                                else "???"
                             )
+                            val_location += f"  \u2013  {map_name}"
                         else:
                             # Real world
-                            val_location += (
-                                f"  \u2013  {PON_REAL_WORLD_MAPS[real_world_no]}"
+                            map_name = (
+                                PON_REAL_WORLD_MAPS[real_world_no]
+                                if real_world_no < len(PON_REAL_WORLD_MAPS)
+                                else "???"
                             )
+                            val_location += f"  \u2013  {map_name}"
                     else:
                         val_location = f"Start of Chapter {chapter_no}"
                     val_stats = f"{max_hp} HP  \u2013  {zenny} Zennys  \u2013  {bugfrag} BugFrags"
                 case Game.LON:
-                    (chapter_no,) = struct.unpack_from(">i", sp, 0x40 + 400 + 444 * 4)
-                    val_location = f"Chapter {chapter_no}"
-                    val_stats = ""
+                    (menu,) = struct.unpack_from(">i", sp, 0x40 + 400 + 16 * 4)
+                    (max_hp,) = struct.unpack_from(">i", sp, 0x40 + 400 + 3 * 4)
+                    (zenny, bugfrag) = struct.unpack_from(">ii", sp, 0x40 + 400 + 5 * 4)
+                    (cyberworld_no,) = struct.unpack_from(">i", sp, 0x40 + 400 + 0 * 4)
+                    (real_world_no,) = struct.unpack_from(
+                        ">i", sp, 0x40 + 400 + 443 * 4
+                    )
+                    (chapter_no, chapter_flag) = struct.unpack_from(
+                        ">i", sp, 0x40 + 400 + 444 * 4
+                    )
+                    if chapter_no == 9:
+                        val_location = f"Chapter 8+"
+                    else:
+                        val_location = f"Chapter {chapter_no}"
+                    if chapter_flag >= 0:
+                        if menu == 3:
+                            # Cyberworld
+                            map_name = (
+                                LON_CYBERWORLD_MAPS[cyberworld_no]
+                                if cyberworld_no < len(LON_CYBERWORLD_MAPS)
+                                else "???"
+                            )
+                            val_location += f"  \u2013  {map_name}"
+                        else:
+                            # Real world
+                            map_name = (
+                                LON_REAL_WORLD_MAPS[real_world_no]
+                                if real_world_no < len(LON_REAL_WORLD_MAPS)
+                                else "???"
+                            )
+                            val_location += f"  \u2013  {map_name}"
+                    val_stats = f"{max_hp} HP  \u2013  {zenny} Zennys  \u2013  {bugfrag} BugFrags"
                 case _:
                     assert False
 
