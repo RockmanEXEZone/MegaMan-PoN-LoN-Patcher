@@ -93,6 +93,7 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
     dat_star_giga = 61 if pon else 61
     dat_star_pa = 62 if pon else 62
     dat_star_quest = 63 if pon else 63
+    save_scenario_num_idx = 355 if pon else 444
 
     sp_io = BytesIO(sp)
     save_io = BytesIO(save)
@@ -120,6 +121,23 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
             save_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
             sp_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
             sp_io.write(save_io.read(4))
+
+    sp_io.seek(_SP_HDR_SIZE + save_offset + save_scenario_num_idx * 4)
+    (scenario_num,) = struct.unpack(">I", sp_io.read(4))
+
+    # Save updates
+    if pon:
+        # Fix not being able to jack in to Surveillance System in Chapter 6
+        if scenario_num == 6:
+            sp_io.seek(_SP_HDR_SIZE + save_offset + 1262)
+            sp_io.write(struct.pack(">B", 2))
+    if lon:
+        # If have 2 Folders, give 3 Folders
+        sp_io.seek(_SP_HDR_SIZE + save_offset + 36)
+        (folder_count,) = struct.unpack(">I", sp_io.read(4))
+        if folder_count == 2:
+            sp_io.seek(_SP_HDR_SIZE + save_offset + 36)
+            sp_io.write(struct.pack(">I", 3))
 
     return sp_io.getvalue()
 
