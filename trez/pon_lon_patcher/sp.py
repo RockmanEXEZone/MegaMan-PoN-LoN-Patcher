@@ -118,8 +118,8 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
         dat_star_quest,
     ]:
         if dat_idx is not None:
-            save_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
-            sp_io.seek(_SP_HDR_SIZE + dat_quest_no_idx * 4)
+            save_io.seek(_SP_HDR_SIZE + dat_idx * 4)
+            sp_io.seek(_SP_HDR_SIZE + dat_idx * 4)
             sp_io.write(save_io.read(4))
 
     sp_io.seek(_SP_HDR_SIZE + save_offset + save_scenario_num_idx * 4)
