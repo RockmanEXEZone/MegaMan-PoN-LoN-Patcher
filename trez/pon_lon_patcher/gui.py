@@ -745,7 +745,7 @@ class GUI(object):
                         ">i", sp, 0x40 + 400 + 443 * 4
                     )
                     (chapter_no, chapter_flag) = struct.unpack_from(
-                        ">i", sp, 0x40 + 400 + 444 * 4
+                        ">ii", sp, 0x40 + 400 + 444 * 4
                     )
                     if chapter_no == 9:
                         val_location = f"Chapter 8+"
