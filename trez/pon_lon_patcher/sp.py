@@ -94,6 +94,7 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
     dat_star_pa = 62 if pon else 62
     dat_star_quest = 63 if pon else 63
     save_scenario_num_idx = 355 if pon else 444
+    save_qflag_idx = 423 if pon else 515
 
     sp_io = BytesIO(sp)
     save_io = BytesIO(save)
@@ -132,10 +133,10 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
             sp_io.seek(_SP_HDR_SIZE + save_offset + 1262)
             sp_io.write(struct.pack(">B", 2))
     if lon:
-        # If have 2 Folders, give 3 Folders
-        sp_io.seek(_SP_HDR_SIZE + save_offset + 36)
-        (folder_count,) = struct.unpack(">I", sp_io.read(4))
-        if folder_count == 2:
+        # If quest 44 cleared, give 3 Folders
+        sp_io.seek(_SP_HDR_SIZE + save_offset + save_qflag_idx * 4)
+        quest_flags = list(struct.unpack(">BBBBBBBB", sp_io.read(8)))
+        if (quest_flags[(44 - 1) // 8] >> (7 - (44 - 1) % 8)) & 1:
             sp_io.seek(_SP_HDR_SIZE + save_offset + 36)
             sp_io.write(struct.pack(">I", 3))
 
