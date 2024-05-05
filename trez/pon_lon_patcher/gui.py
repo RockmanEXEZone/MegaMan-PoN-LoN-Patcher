@@ -75,6 +75,8 @@ class GUI(object):
         self._var_in_sp_path: tk.StringVar | None = None
         self._var_save_migrate_option: tk.IntVar | None = None
         self._var_in_save_path: tk.StringVar | None = None
+        self._var_player_id_option: tk.IntVar | None = None
+        self._var_player_id_name: tk.StringVar | None = None
         self._var_out_dir_path: tk.StringVar | None = None
         self._var_progress: tk.IntVar | None = None
 
@@ -87,6 +89,7 @@ class GUI(object):
         self._in_jar: ZipFile | None = None
         self._in_sp: bytes | None = None
         self._in_save: bytes | None = None
+        self._save_player_id_name: str | None = None
         self._can_exit: bool = True
 
         self._patcher_future: Future | None = None
@@ -270,47 +273,6 @@ class GUI(object):
         )
 
         canvas.place(relx=0, rely=0, anchor=tk.NW)
-
-        return navi
-
-        navi = ttk.Frame(
-            master=master,
-            style="Navi.TFrame",
-            borderwidth=10,
-        )
-        navi.columnconfigure(0, weight=1)
-        navi.columnconfigure(1, weight=0)
-        navi.columnconfigure(2, weight=1)
-        navi.columnconfigure(3, weight=0)
-        navi.columnconfigure(4, weight=1)
-
-        self._prev_button = ttk.Button(
-            master=navi,
-            text="< Back",
-            style="Navi.TButton",
-            command=lambda: self._open_page(self._prev_page),
-        )
-        self._prev_button.grid(
-            row=0,
-            column=1,
-            padx=self._grid_padx,
-            pady=self._grid_pady,
-            sticky="w",
-        )
-
-        self._next_button = ttk.Button(
-            master=navi,
-            text="Next >",
-            style="Navi.TButton",
-            command=lambda: self._open_page(self._next_page),
-        )
-        self._next_button.grid(
-            row=0,
-            column=3,
-            padx=self._grid_padx,
-            pady=self._grid_pady,
-            sticky="e",
-        )
 
         return navi
 
@@ -567,6 +529,7 @@ class GUI(object):
             self._in_jar = None
             self._in_sp = None
             self._in_save = None
+            self._save_player_id_name = None
             print(f"loaded patch: {patch_path.name}")
             update_navigation()
             return True
@@ -1298,7 +1261,11 @@ class GUI(object):
                 self._next_page = None
                 self._next_button.configure(state=tk.DISABLED)
             else:
-                self._next_page = self._page_save_info
+                match self._patch_game:
+                    case Game.PON:
+                        self._next_page = self._page_player_id
+                    case _:
+                        self._next_page = self._page_save_info
                 self._next_button.configure(state=tk.NORMAL)
 
         def update_browse():
@@ -1418,9 +1385,189 @@ class GUI(object):
 
         return page
 
+    def _page_player_id(self, master: tk.Widget) -> tk.Widget:
+        name_regex = re.compile(
+            r"[ !\"#$%&'()*+,\-.\/0-9:;<=>?@A-Z\[\]^_`a-z{|}]{1,12}"
+        )
+
+        def name_valid(name: str | None) -> bool:
+            return name and name.strip() and name_regex.fullmatch(name)
+
+        def update_navigation(name: str | None = None):
+            self._prev_page = self._page_save_options
+            self._prev_button.configure(state=tk.NORMAL)
+
+            if name is None and self._var_player_id_name is not None:
+                name = self._var_player_id_name.get()
+
+            if (
+                not self._var_player_id_option
+                or self._var_player_id_option.get() == PlayerIdOptions.INVALID.value
+                or (
+                    self._var_player_id_option.get() == PlayerIdOptions.CREATE_NEW.value
+                    and not name_valid(name)
+                )
+            ):
+                self._next_page = None
+                self._next_button.configure(state=tk.DISABLED)
+            else:
+                self._next_page = self._page_save_info
+                self._next_button.configure(state=tk.NORMAL)
+
+        def update_name():
+            if (
+                self._var_player_id_option
+                and self._var_player_id_option.get() == PlayerIdOptions.CREATE_NEW.value
+            ):
+                id_name.configure(state=tk.NORMAL)
+                id_name.configure(cursor="ibeam")
+            else:
+                self._var_player_id_name.set(self._save_player_id_name)
+                id_name.configure(state=tk.DISABLED)
+                id_name.configure(cursor="arrow")
+            update_navigation()
+
+        def name_char(new_str: str, type: str):
+            char_ok = True
+            name_ok = True if name_regex.fullmatch(new_str) else False
+            # Match type insert
+            if type == "1" and not name_ok:
+                char_ok = False
+            if char_ok:
+                update_navigation(new_str)
+            return char_ok
+
+        def focus_next(event: tk.Event):
+            event.widget.tk_focusNext().focus()
+            return "break"
+
+        def focus_prev(event: tk.Event):
+            event.widget.tk_focusPrev().focus()
+            return "break"
+
+        update_navigation()
+
+        page = ttk.Frame(
+            master=master,
+            style="Page.TFrame",
+        )
+
+        page.columnconfigure(0, weight=1)
+        page.columnconfigure(1, weight=0)
+        page.columnconfigure(2, weight=1)
+
+        page.rowconfigure(0, weight=1)
+        page.rowconfigure(1, weight=0)
+        page.rowconfigure(2, weight=1)
+
+        grid = ttk.Frame(
+            master=page,
+            style="Page.TFrame",
+        )
+
+        step_label = ttk.Label(
+            master=grid,
+            text="Create or migrate a Player ID for use in multiplayer features.",
+            justify=tk.CENTER,
+            style="Page.TLabel",
+        )
+        step_label.grid(column=0, row=0, padx=self._grid_padx, pady=self._grid_pady)
+
+        id_group_label = ttk.Label(
+            master,
+            text="Player ID",
+            style="Page.TLabel",
+        )
+        id_group = ttk.Labelframe(
+            master=grid,
+            labelwidget=id_group_label,
+            style="Page.TLabelframe",
+        )
+
+        radio_group = ttk.Frame(
+            master=id_group,
+            style="Page.TFrame",
+        )
+
+        radio_copy = ttk.Radiobutton(
+            master=radio_group,
+            text="Use Player ID from save file",
+            variable=self._var_player_id_option,
+            value=PlayerIdOptions.COPY_FROM_SAVE.value,
+            command=update_name,
+            style="Page.TRadiobutton",
+        )
+        radio_copy.grid(
+            column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+        radio_create = ttk.Radiobutton(
+            master=radio_group,
+            text="Create a new Player ID",
+            variable=self._var_player_id_option,
+            value=PlayerIdOptions.CREATE_NEW.value,
+            command=update_name,
+            style="Page.TRadiobutton",
+        )
+        radio_create.grid(
+            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
+
+        radio_group.grid(column=0, row=0)
+
+        cmd_name_char = (id_group.register(name_char), "%P", "%d")
+        id_name = ttk.Entry(
+            master=id_group,
+            width=self._entry_width,
+            textvariable=self._var_player_id_name,
+            validate=tk.ALL,
+            validatecommand=cmd_name_char,
+            style="Page.TEntry",
+        )
+        id_name.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        label_notes = ttk.Label(
+            master=id_group,
+            text="Max 12 characters. Allowed characters:\n"
+            + "    A-Z, a-z, 0-9\n"
+            + "    ! \" # $ % & ' ( ) * + , - / : ; < = > ? @ [ ] ^ _ ` { | }\n"
+            + "    Spaces",
+            style="Page.TLabel",
+        )
+        label_notes.grid(column=0, row=2, padx=self._grid_padx, pady=self._grid_pady)
+
+        # id_name.bind("<1>", lambda e: "break")
+        id_name.bind("<Control-a>", lambda e: None)
+        id_name.bind("<Control-c>", lambda e: None)
+        id_name.bind("<Shift-Tab>", focus_prev)
+        id_name.bind("<Tab>", focus_next)
+        # id_name.bind("<Key>", lambda e: None)
+
+        id_group.grid(column=0, row=1, padx=self._grid_padx, pady=self._grid_pady)
+
+        grid.grid(column=1, row=1)
+
+        self._save_player_id_name = "Mr. Famous"
+
+        if name_valid(self._save_player_id_name):
+            self._var_player_id_option.set(PlayerIdOptions.COPY_FROM_SAVE.value)
+            self._var_player_id_name.set(self._save_player_id_name)
+        else:
+            self._var_player_id_option.set(PlayerIdOptions.CREATE_NEW.value)
+            self._var_player_id_name.set("")
+            radio_copy.configure(state=tk.DISABLED)
+            id_name.configure(cursor="ibeam")
+
+        update_name()
+
+        return page
+
     def _page_save_info(self, master: tk.Widget) -> tk.Widget:
         def update_navigation():
-            self._prev_page = self._page_save_options
+            match self._patch_game:
+                case Game.PON:
+                    self._prev_page = self._page_player_id
+                case _:
+                    self._prev_page = self._page_save_options
             self._prev_button.configure(state=tk.NORMAL)
 
             self._next_page = self._page_out_files
@@ -1819,6 +1966,7 @@ class GUI(object):
         )
         style.configure(
             "Page.TLabelframe",
+            padding=(5, 5),
             background="white",
         )
         style.configure(
@@ -1827,6 +1975,11 @@ class GUI(object):
         )
         style.configure(
             "Page.TRadiobutton",
+            background="white",
+        )
+        style.configure(
+            "Page.TEntry",
+            padding=(5, 5),
             background="white",
         )
         style.configure(
@@ -1942,6 +2095,10 @@ class GUI(object):
             value=SaveMigrateOptions.INVALID.value
         )
         self._var_in_save_path: tk.StringVar = tk.StringVar()
+        self._var_player_id_option: tk.IntVar = tk.IntVar(
+            value=PlayerIdOptions.INVALID.value
+        )
+        self._var_player_id_name: tk.StringVar = tk.StringVar()
         self._var_out_dir_path: tk.StringVar = tk.StringVar()
         self._var_progress: tk.IntVar = tk.IntVar()
 

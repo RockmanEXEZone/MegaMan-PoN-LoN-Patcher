@@ -21,6 +21,12 @@ class SaveMigrateOptions(Enum):
     MIGRATE_EXISTING = 2
 
 
+class PlayerIdOptions(Enum):
+    INVALID = -1
+    COPY_FROM_SAVE = 0
+    CREATE_NEW = 1
+
+
 PON_REAL_WORLD_MAPS = [
     "Lan's Room",
     "Lan's House",
