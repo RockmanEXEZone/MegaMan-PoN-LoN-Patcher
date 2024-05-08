@@ -32,6 +32,11 @@ def init_save(sp: bytes, game: Game) -> bytes:
     dat_star_giga = 61 if pon else 61
     dat_star_pa = 62 if pon else 62
     dat_star_quest = 63 if pon else 63
+    dat_buster_max = 70 if pon else 99
+    dat_player_id = 71 if pon else None
+    dat_name1_idx = 72 if pon else None
+    dat_name2_idx = 73 if pon else None
+    dat_name3_idx = 74 if pon else None
 
     default_audio_volume = 1 if pon else 2
 
@@ -56,6 +61,11 @@ def init_save(sp: bytes, game: Game) -> bytes:
         dat_star_giga,
         dat_star_pa,
         dat_star_quest,
+        dat_buster_max,
+        dat_player_id,
+        dat_name1_idx,
+        dat_name2_idx,
+        dat_name3_idx,
     ]:
         if dat_idx is not None:
             sp_io.seek(_SP_HDR_SIZE + dat_idx * 0x4)
@@ -71,6 +81,52 @@ def init_save(sp: bytes, game: Game) -> bytes:
         user_id = time.time_ns() // 1000000 // 10000
         sp_io.seek(_SP_HDR_SIZE + save_offset + user_id_idx * 4)
         sp_io.write(struct.pack(">I", user_id))
+
+    return sp_io.getvalue()
+
+
+def get_player_id(sp: bytes, game: Game) -> str | None:
+    pon: bool = game == Game.PON
+    lon: bool = game == Game.LON
+    assert pon or lon
+    if not pon:
+        return None
+
+    dat_name1_idx = 72 if pon else None
+
+    name_bytes = sp[
+        _SP_HDR_SIZE + dat_name1_idx * 4 : _SP_HDR_SIZE + dat_name1_idx * 4 + 12
+    ]
+    try:
+        return name_bytes.decode("ascii").rstrip("\0")
+    except:
+        return None
+
+
+def set_player_id(sp: bytes, game: Game, name: str, new: bool) -> bytes:
+    pon: bool = game == Game.PON
+    lon: bool = game == Game.LON
+    assert pon or lon
+    if not pon:
+        return None
+
+    name_bytes = b"\0" * 12
+    try:
+        name_bytes = struct.pack("12s", name.encode("ascii"))
+    except:
+        pass
+
+    dat_player_id = 71 if pon else None
+    dat_name1_idx = 72 if pon else None
+
+    sp_io = BytesIO(sp)
+
+    if new:
+        sp_io.seek(_SP_HDR_SIZE + dat_player_id * 4)
+        sp_io.write(struct.pack(">I", 0))
+
+    sp_io.seek(_SP_HDR_SIZE + dat_name1_idx * 4)
+    sp_io.write(name_bytes)
 
     return sp_io.getvalue()
 
@@ -93,6 +149,11 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
     dat_star_giga = 61 if pon else 61
     dat_star_pa = 62 if pon else 62
     dat_star_quest = 63 if pon else 63
+    dat_buster_max = 70 if pon else 99
+    dat_player_id = 71 if pon else None
+    dat_name1_idx = 72 if pon else None
+    dat_name2_idx = 73 if pon else None
+    dat_name3_idx = 74 if pon else None
     save_scenario_num_idx = 355 if pon else 444
     save_qflag_idx = 423 if pon else 515
 
@@ -117,6 +178,11 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
         dat_star_giga,
         dat_star_pa,
         dat_star_quest,
+        dat_buster_max,
+        dat_player_id,
+        dat_name1_idx,
+        dat_name2_idx,
+        dat_name3_idx,
     ]:
         if dat_idx is not None:
             save_io.seek(_SP_HDR_SIZE + dat_idx * 4)

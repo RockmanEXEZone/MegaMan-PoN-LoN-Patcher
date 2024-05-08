@@ -27,10 +27,12 @@ else:
 from . import images
 from .enums import *
 from .patcher import Patcher
-from .sp import init_save, migrate_save, rebuild_cache
+from .sp import init_save, get_player_id, set_player_id, migrate_save, rebuild_cache
 
 
 class GUI(object):
+    _name_regex = re.compile(r"[ !\"#$%&'()*+,\-.\/0-9:;<=>?@A-Z\[\]^_`a-z{|}]{1,12}")
+
     def __init__(self, title: str, version: str):
         self._title: str = title
         self._version: Version = Version.parse(version)
@@ -47,7 +49,7 @@ class GUI(object):
         self._page_width: int = 400
         self._page_marginx: int = 20
         self._page_marginy: int = 25
-        self._info_label_width: int = 8
+        self._info_label_width: int = 9
         self._info_value_width: int = 45
         self._shadow_height: int = 5
 
@@ -110,6 +112,10 @@ class GUI(object):
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self._executor.shutdown()
+
+    @staticmethod
+    def _name_valid(name: str | None) -> bool:
+        return name and name.strip() and GUI._name_regex.fullmatch(name)
 
     @staticmethod
     def _make_entry_readonly(entry: tk.Entry):
@@ -663,11 +669,14 @@ class GUI(object):
         val_location = "Start of Chapter 1"
         val_stats = "100 HP  \u2013  0 Zennys  \u2013  0 BugFrags"
 
+        game_specific_label = ""
+        game_specific_info = ""
+
         # Parse save data
         sp = self._get_active_save()
-        if sp:
-            match self._patch_game:
-                case Game.PON:
+        match self._patch_game:
+            case Game.PON:
+                if sp:
                     (menu,) = struct.unpack_from(">i", sp, 0x40 + 300 + 16 * 4)
                     (max_hp,) = struct.unpack_from(">i", sp, 0x40 + 300 + 3 * 4)
                     (zenny, bugfrag) = struct.unpack_from(">ii", sp, 0x40 + 300 + 5 * 4)
@@ -699,7 +708,12 @@ class GUI(object):
                     else:
                         val_location = f"Start of Chapter {chapter_no}"
                     val_stats = f"{max_hp} HP  \u2013  {zenny} Zennys  \u2013  {bugfrag} BugFrags"
-                case Game.LON:
+                game_specific_label = "Player ID: "
+                if self._var_player_id_name:
+                    game_specific_info = self._var_player_id_name.get()
+            case Game.LON:
+                play_time = 0
+                if sp:
                     (menu,) = struct.unpack_from(">i", sp, 0x40 + 400 + 16 * 4)
                     (max_hp,) = struct.unpack_from(">i", sp, 0x40 + 400 + 3 * 4)
                     (zenny, bugfrag) = struct.unpack_from(">ii", sp, 0x40 + 400 + 5 * 4)
@@ -710,6 +724,9 @@ class GUI(object):
                     (chapter_no, chapter_flag) = struct.unpack_from(
                         ">ii", sp, 0x40 + 400 + 444 * 4
                     )
+                    (play_time,) = struct.unpack_from(">i", sp, 0x40 + 400 + 536 * 4)
+                    if play_time > 359999:
+                        play_time = 359999
                     if chapter_no == 9:
                         val_location = f"Chapter 8+"
                     else:
@@ -732,8 +749,10 @@ class GUI(object):
                             )
                             val_location += f"  \u2013  {map_name}"
                     val_stats = f"{max_hp} HP  \u2013  {zenny} Zennys  \u2013  {bugfrag} BugFrags"
-                case _:
-                    assert False
+                game_specific_label = "Play Time: "
+                game_specific_info = f"{play_time//3600:02}:{play_time%3600//60:02}:{play_time%3600%60:02}"
+            case _:
+                assert False
 
         label_location = ttk.Label(
             master=info_grid,
@@ -744,6 +763,7 @@ class GUI(object):
         label_location.grid(
             column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
         )
+        label_location.configure(state=tk.DISABLED)
 
         label_stats = ttk.Label(
             master=info_grid,
@@ -754,6 +774,19 @@ class GUI(object):
         label_stats.grid(
             column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
         )
+        label_stats.configure(state=tk.DISABLED)
+
+        if game_specific_label:
+            label_game_specific = ttk.Label(
+                master=info_grid,
+                text=game_specific_label,
+                width=self._info_label_width,
+                style="Page.TLabel",
+            )
+            label_game_specific.grid(
+                column=0, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.E
+            )
+            label_game_specific.configure(state=tk.DISABLED)
 
         label_location2 = ttk.Label(
             master=info_grid,
@@ -775,8 +808,16 @@ class GUI(object):
             column=1, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
         )
 
-        label_location.configure(state=tk.DISABLED)
-        label_stats.configure(state=tk.DISABLED)
+        if game_specific_label:
+            label_game_specific2 = ttk.Label(
+                master=info_grid,
+                text=game_specific_info,
+                width=self._info_value_width,
+                style="Page.TLabel",
+            )
+            label_game_specific2.grid(
+                column=1, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+            )
 
         return info_grid
 
@@ -1268,7 +1309,32 @@ class GUI(object):
                         self._next_page = self._page_save_info
                 self._next_button.configure(state=tk.NORMAL)
 
-        def update_browse():
+        def update_player_id():
+            if (
+                self._var_save_migrate_option
+                and self._var_save_migrate_option.get()
+                == SaveMigrateOptions.MIGRATE_EXISTING.value
+                and self._in_save
+            ):
+                player_id = get_player_id(self._in_save, self._patch_game)
+                if not GUI._name_valid(player_id):
+                    player_id = None
+                self._save_player_id_name = player_id
+                if GUI._name_valid(self._save_player_id_name):
+                    self._var_player_id_name.set(self._save_player_id_name)
+                    self._var_player_id_option.set(PlayerIdOptions.COPY_FROM_SAVE.value)
+                    return
+
+            self._save_player_id_name = None
+            if (
+                self._var_player_id_option
+                and self._var_player_id_option.get()
+                == PlayerIdOptions.COPY_FROM_SAVE.value
+            ):
+                self._var_player_id_name.set("")
+            self._var_player_id_option.set(PlayerIdOptions.CREATE_NEW.value)
+
+        def update_browse(initial: bool = False):
             if (
                 self._var_save_migrate_option
                 and self._var_save_migrate_option.get()
@@ -1279,13 +1345,22 @@ class GUI(object):
             else:
                 save_browse.children["!entry"].configure(state=tk.DISABLED)
                 save_browse.children["!button"].configure(state=tk.DISABLED)
+            if not initial:
+                update_player_id()
             update_navigation()
 
         def load_save(save_path: Path, save_bytes: bytes) -> bool:
             if not self._sp_is_valid(save_bytes, show_message=True):
                 return False
+            player_id = get_player_id(save_bytes, self._patch_game)
+            if not GUI._name_valid(player_id):
+                player_id = None
             self._in_save = save_bytes
+            self._save_player_id_name = player_id
             print(f"loaded save: {save_path.name}")
+            if player_id:
+                print(f"Player ID: {player_id}")
+            update_player_id()
             update_navigation()
             return True
 
@@ -1381,18 +1456,11 @@ class GUI(object):
 
         grid.grid(column=1, row=1)
 
-        update_browse()
+        update_browse(initial=True)
 
         return page
 
     def _page_player_id(self, master: tk.Widget) -> tk.Widget:
-        name_regex = re.compile(
-            r"[ !\"#$%&'()*+,\-.\/0-9:;<=>?@A-Z\[\]^_`a-z{|}]{1,12}"
-        )
-
-        def name_valid(name: str | None) -> bool:
-            return name and name.strip() and name_regex.fullmatch(name)
-
         def update_navigation(name: str | None = None):
             self._prev_page = self._page_save_options
             self._prev_button.configure(state=tk.NORMAL)
@@ -1405,7 +1473,7 @@ class GUI(object):
                 or self._var_player_id_option.get() == PlayerIdOptions.INVALID.value
                 or (
                     self._var_player_id_option.get() == PlayerIdOptions.CREATE_NEW.value
-                    and not name_valid(name)
+                    and not GUI._name_valid(name)
                 )
             ):
                 self._next_page = None
@@ -1414,11 +1482,13 @@ class GUI(object):
                 self._next_page = self._page_save_info
                 self._next_button.configure(state=tk.NORMAL)
 
-        def update_name():
+        def update_name(initial: bool = False):
             if (
                 self._var_player_id_option
                 and self._var_player_id_option.get() == PlayerIdOptions.CREATE_NEW.value
             ):
+                if not initial:
+                    self._var_player_id_name.set("")
                 id_name.configure(state=tk.NORMAL)
                 id_name.configure(cursor="ibeam")
             else:
@@ -1429,7 +1499,7 @@ class GUI(object):
 
         def name_char(new_str: str, type: str):
             char_ok = True
-            name_ok = True if name_regex.fullmatch(new_str) else False
+            name_ok = True if GUI._name_regex.fullmatch(new_str) else False
             # Match type insert
             if type == "1" and not name_ok:
                 char_ok = False
@@ -1546,18 +1616,12 @@ class GUI(object):
 
         grid.grid(column=1, row=1)
 
-        self._save_player_id_name = "Mr. Famous"
-
-        if name_valid(self._save_player_id_name):
-            self._var_player_id_option.set(PlayerIdOptions.COPY_FROM_SAVE.value)
-            self._var_player_id_name.set(self._save_player_id_name)
-        else:
+        if not GUI._name_valid(self._save_player_id_name):
             self._var_player_id_option.set(PlayerIdOptions.CREATE_NEW.value)
-            self._var_player_id_name.set("")
             radio_copy.configure(state=tk.DISABLED)
             id_name.configure(cursor="ibeam")
 
-        update_name()
+        update_name(initial=True)
 
         return page
 
@@ -1906,6 +1970,12 @@ class GUI(object):
             case SaveMigrateOptions.MIGRATE_EXISTING.value:
                 sp = migrate_save(sp, self._in_save, self._patch_game)
 
+        sp = set_player_id(
+            sp,
+            self._patch_game,
+            self._var_player_id_name.get(),
+            self._var_player_id_option.get() == PlayerIdOptions.CREATE_NEW.value,
+        )
         sp = rebuild_cache(jar, sp, self._patch_game)
 
         out_dir = Path(self._var_out_dir_path.get())
