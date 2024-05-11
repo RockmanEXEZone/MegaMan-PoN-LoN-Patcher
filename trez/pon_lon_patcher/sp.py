@@ -108,7 +108,7 @@ def set_player_id(sp: bytes, game: Game, name: str, new: bool) -> bytes:
     lon: bool = game == Game.LON
     assert pon or lon
     if not pon:
-        return None
+        return sp
 
     name_bytes = b"\0" * 12
     try:
