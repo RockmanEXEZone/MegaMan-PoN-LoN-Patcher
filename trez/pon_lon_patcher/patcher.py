@@ -90,10 +90,10 @@ class Patcher:
 
                 # Read input file
                 file_in = None
+                file_full: str = patch["file"]
+                file_protocol, file_name = file_full.split("://", maxsplit=1)
+                file_path = Path(file_name)
                 if action != "add":
-                    file_full: str = patch["file"]
-                    file_protocol, file_name = file_full.split("://", maxsplit=1)
-                    file_path = Path(file_name)
                     match file_protocol.lower():
                         case "jar":
                             file_in = in_jar.read(file_name)
