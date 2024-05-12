@@ -32,6 +32,7 @@ def init_save(sp: bytes, game: Game) -> bytes:
     dat_star_giga = 61 if pon else 61
     dat_star_pa = 62 if pon else 62
     dat_star_quest = 63 if pon else 63
+    dat_bg_off = None if pon else 98
     dat_buster_max = 70 if pon else 99
     dat_player_id = 71 if pon else None
     dat_name1_idx = 72 if pon else None
@@ -61,6 +62,7 @@ def init_save(sp: bytes, game: Game) -> bytes:
         dat_star_giga,
         dat_star_pa,
         dat_star_quest,
+        dat_bg_off,
         dat_buster_max,
         dat_player_id,
         dat_name1_idx,
@@ -149,6 +151,7 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
     dat_star_giga = 61 if pon else 61
     dat_star_pa = 62 if pon else 62
     dat_star_quest = 63 if pon else 63
+    dat_bg_off = None if pon else 98
     dat_buster_max = 70 if pon else 99
     dat_player_id = 71 if pon else None
     dat_name1_idx = 72 if pon else None
@@ -178,6 +181,7 @@ def migrate_save(sp: bytes, save: bytes, game: Game) -> bytes:
         dat_star_giga,
         dat_star_pa,
         dat_star_quest,
+        dat_bg_off,
         dat_buster_max,
         dat_player_id,
         dat_name1_idx,
