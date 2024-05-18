@@ -1813,7 +1813,7 @@ class GUI(object):
             # Try to open output directory in File Explorer
             if os.name == "nt":
                 try:
-                    os.startfile(Path(self._var_out_dir_path.get()) / "bin")
+                    os.startfile(Path(self._var_out_dir_path.get()))
                 except:
                     # oh well
                     pass
