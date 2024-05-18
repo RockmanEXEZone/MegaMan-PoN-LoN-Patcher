@@ -576,7 +576,7 @@ class GUI(object):
         browse = self._browse_file(
             master=grid,
             var=self._var_patch_path,
-            filetypes=[("Zip archive (*.zip)", "*.zip")],
+            filetypes=[("Rockman EXE i-appli Patch Zip (*.rpz)", "*.rpz")],
             callback=load_patch,
         )
         browse.grid(
