@@ -530,6 +530,8 @@ class GUI(object):
             self._var_in_jar_path.set("")
             self._var_in_sp_path.set("")
             self._var_save_migrate_option.set(value=SaveMigrateOptions.INVALID.value)
+            self._var_player_id_option.set(value=PlayerIdOptions.INVALID.value)
+            self._var_player_id_name.set("")
             self._var_in_save_path.set("")
             self._var_out_dir_path.set("")
             self._in_jar = None
@@ -1492,7 +1494,14 @@ class GUI(object):
                 id_name.configure(state=tk.NORMAL)
                 id_name.configure(cursor="ibeam")
             else:
-                self._var_player_id_name.set(self._save_player_id_name)
+                if (
+                    self._var_player_id_option
+                    and self._var_player_id_option.get()
+                    == PlayerIdOptions.COPY_FROM_SAVE.value
+                ):
+                    self._var_player_id_name.set(self._save_player_id_name)
+                else:
+                    self._var_player_id_name.set("")
                 id_name.configure(state=tk.DISABLED)
                 id_name.configure(cursor="arrow")
             update_navigation()
@@ -1559,6 +1568,17 @@ class GUI(object):
             style="Page.TFrame",
         )
 
+        radio_skip = ttk.Radiobutton(
+            master=radio_group,
+            text="Do not create a Player ID\nMultiplayer features will be unavailable!",
+            variable=self._var_player_id_option,
+            value=PlayerIdOptions.DO_NOT_CREATE.value,
+            command=update_name,
+            style="Page.TRadiobutton",
+        )
+        radio_skip.grid(
+            column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+        )
         radio_copy = ttk.Radiobutton(
             master=radio_group,
             text="Use Player ID from save file",
@@ -1568,7 +1588,7 @@ class GUI(object):
             style="Page.TRadiobutton",
         )
         radio_copy.grid(
-            column=0, row=0, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+            column=0, row=2, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
         )
         radio_create = ttk.Radiobutton(
             master=radio_group,
@@ -1579,7 +1599,7 @@ class GUI(object):
             style="Page.TRadiobutton",
         )
         radio_create.grid(
-            column=0, row=1, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
+            column=0, row=3, padx=self._grid_padx, pady=self._grid_pady, sticky=tk.W
         )
 
         radio_group.grid(column=0, row=0)
@@ -1617,9 +1637,15 @@ class GUI(object):
         grid.grid(column=1, row=1)
 
         if not GUI._name_valid(self._save_player_id_name):
-            self._var_player_id_option.set(PlayerIdOptions.CREATE_NEW.value)
+            if (self._var_player_id_option and self._var_player_id_option.get() == PlayerIdOptions.COPY_FROM_SAVE.value):
+                self._var_player_id_option.set(PlayerIdOptions.INVALID.value)
             radio_copy.configure(state=tk.DISABLED)
             id_name.configure(cursor="ibeam")
+        if (
+            self._var_player_id_option
+            and self._var_player_id_option.get() == PlayerIdOptions.INVALID.value
+        ):
+            self._var_player_id_option.set(PlayerIdOptions.CREATE_NEW.value)
 
         update_name(initial=True)
 

@@ -23,8 +23,9 @@ class SaveMigrateOptions(Enum):
 
 class PlayerIdOptions(Enum):
     INVALID = -1
-    COPY_FROM_SAVE = 0
-    CREATE_NEW = 1
+    DO_NOT_CREATE = 0
+    COPY_FROM_SAVE = 1
+    CREATE_NEW = 2
 
 
 PON_REAL_WORLD_MAPS = [
