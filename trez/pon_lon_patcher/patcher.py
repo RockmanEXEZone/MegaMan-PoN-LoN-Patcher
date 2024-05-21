@@ -129,7 +129,7 @@ class Patcher:
                         raise Exception(f"crc_out fail for {file_full}")
 
                 # Write output file
-                if file_path.suffix.lower() == ".jar":
+                if file_out is not None and file_path.suffix.lower() == ".jar":
                     file_out = Patcher._pack_file(file_out)
                 match file_protocol.lower():
                     case "jar":
@@ -143,7 +143,8 @@ class Patcher:
                                 else:
                                     out_jar.writestr(dir + "/", b"")
                                 dirs.add(dir)
-                        out_jar.writestr(file_name, file_out)
+                        if file_out is not None:
+                            out_jar.writestr(file_name, file_out)
                     case "sp":
                         sp_files[int(file_path.stem)] = file_out
 
