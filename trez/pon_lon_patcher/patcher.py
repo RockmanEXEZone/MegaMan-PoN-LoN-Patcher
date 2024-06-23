@@ -15,6 +15,13 @@ from .enums import Game
 
 
 @dataclass
+class UnpackedFile:
+    data: bytes
+    split_count: int = 0
+    split_size: int = 0
+
+
+@dataclass
 class PatchResults:
     jar: bytes
     jam: bytes
@@ -89,22 +96,24 @@ class Patcher:
                 action = str(patch.get("action", None)).lower()
 
                 # Read input file
-                file_in = None
+                file_in: UnpackedFile = None
                 file_full: str = patch["file"]
                 file_protocol, file_name = file_full.split("://", maxsplit=1)
                 file_path = Path(file_name)
                 if action != "add":
                     match file_protocol.lower():
                         case "jar":
-                            file_in = in_jar.read(file_name)
+                            file_in = UnpackedFile(in_jar.read(file_name))
                         case "sp":
-                            file_in = sp_files[int(file_path.stem)]
+                            file_in = UnpackedFile(sp_files[int(file_path.stem)])
                     if file_path.suffix.lower() == ".jar":
-                        file_in = Patcher._unpack_file(file_in)
+                        file_in = Patcher.unpack_file(file_in.data)
+                if action == "unpack_bsdiff":
+                    file_in = Patcher.unpack_file(file_in.data)
 
                 # Check CRC
                 if "crc_in" in patch:
-                    if crc32.iso_hdlc(file_in) != int(patch["crc_in"]):
+                    if crc32.iso_hdlc(file_in.data) != int(patch["crc_in"]):
                         raise Exception(f"crc_in fail for {file_full}")
 
                 # Perform action
@@ -113,24 +122,30 @@ class Patcher:
                     case "remove" | "none":
                         file_out = None
                     case "add" | "replace":
-                        file_out = self._patch_zip.read(patch["patch"])
+                        file_out = UnpackedFile(self._patch_zip.read(patch["patch"]))
                     case "copy":
                         file_out = file_in
-                    case "bsdiff":
-                        file_out = bsdiff4.patch(
-                            file_in, self._patch_zip.read(patch["patch"])
+                    case "bsdiff" | "unpack_bsdiff":
+                        file_out = UnpackedFile(
+                            data=bsdiff4.patch(
+                                file_in.data, self._patch_zip.read(patch["patch"])
+                            ),
+                            split_count=file_in.split_count,
+                            split_size=file_in.split_size,
                         )
                     case _:
                         raise Exception(f"Unknown patch action {action}")
 
                 # Check output CRC
                 if "crc_out" in patch:
-                    if crc32.iso_hdlc(file_out) != int(patch["crc_out"]):
+                    if crc32.iso_hdlc(file_out.data) != int(patch["crc_out"]):
                         raise Exception(f"crc_out fail for {file_full}")
 
                 # Write output file
-                if file_out is not None and file_path.suffix.lower() == ".jar":
+                if file_out is not None:
                     file_out = Patcher._pack_file(file_out)
+                    if file_path.suffix.lower() == ".jar":
+                        file_out = Patcher._pack_jar(file_out)
                 match file_protocol.lower():
                     case "jar":
                         # Create directory entries
@@ -174,7 +189,7 @@ class Patcher:
         )
 
     @staticmethod
-    def _pack_file(file: bytes) -> bytes:
+    def _pack_jar(data: bytes) -> bytes:
         io = BytesIO()
         with ZipFile(
             io,
@@ -183,15 +198,51 @@ class Patcher:
             allowZip64=False,
             compresslevel=9,
         ) as zip:
-            zip.writestr("data.dat", file)
+            zip.writestr("data.dat", data)
         return io.getvalue()
 
     @staticmethod
-    def _unpack_file(file: bytes) -> bytes:
-        if file[:4] == b"PK\x03\x04":
-            return ZipFile(BytesIO(file)).read("data.dat")
+    def _pack_file(file: UnpackedFile) -> bytes:
+        if file.split_count == 0:
+            return file.data
+        
+        io = BytesIO()
+        jars = []
+        for i in range(file.split_count):
+            offset = i * file.split_size
+            size = len(file.data) - offset
+            if i < file.split_count - 1:
+                size = min(file.split_size, size)
+            if size:
+                part = file.data[offset : offset + size]
+            else:
+                part = b""
+            jars.append(Patcher._pack_jar(part))
+        for jar in jars:
+            io.write(struct.pack(">I", len(jar)))
+        for jar in jars:
+            io.write(jar)
+        return io.getvalue()
+
+    @staticmethod
+    def unpack_file(file: bytes) -> UnpackedFile:
+        io = BytesIO(file)
+        sizes = []
+        while True:
+            buf = io.read(4)
+            if buf == b"PK\x03\x04":
+                break
+            sizes.append(struct.unpack(">I", buf)[0])
+        io.seek(len(sizes) * 4)
+        if sizes:
+            parts: list[bytes] = [
+                ZipFile(BytesIO(io.read(s))).read("data.dat") for s in sizes
+            ]
+            return UnpackedFile(
+                data=b"".join(parts), split_count=len(parts), split_size=len(parts[0])
+            )
         else:
-            raise Exception("cannot unpack file")
+            return UnpackedFile(data=ZipFile(BytesIO(file)).read("data.dat"))
 
     @staticmethod
     def _unpack_multi_file(file: bytes, count: int) -> list[bytes]:
